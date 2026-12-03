@@ -1,21 +1,21 @@
-import { Activity, Bot, ChevronRight, Command, Layers3, Minus, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Square, X } from 'lucide-react'
+import { Activity, ChevronRight, Layers3, Minus, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Square, X } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { desktop, errorText } from './api'
+import { api, desktop, errorText } from './api'
+import { Accounts } from './Accounts'
 import { Avatar } from './Content'
 import { Chat } from './Chat'
 import { ChannelIcon, Navigation } from './Navigation'
 import type { Pane } from './Navigation'
 import { Roster } from './Roster'
 import { Settings } from './Settings'
+import { Studio } from './Studio'
 import { usePreferences } from './store'
 import { channelName, displayName } from './types'
 import type { Member, Message } from './types'
 import { BrandMark, IconButton, Modal } from './ui'
 import { useWorkspace } from './useWorkspace'
-
-const nativeEnabled = false
 
 export function App() {
   const [pane, setPane] = useState<Pane>('chat')
@@ -35,7 +35,7 @@ export function App() {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setToast(''), 4000)
   }, [])
-  const ws = useWorkspace(notify, nativeEnabled)
+  const ws = useWorkspace(notify, desktop)
   const favorite = preferences.favorites.includes(ws.channelId)
   const draft = preferences.drafts[ws.key] || ''
   const setDraft = (value: string) => {
@@ -81,7 +81,9 @@ export function App() {
   }
   const paletteItems = [
     { label: 'Settings', icon: Settings2, action: () => selectPane('settings') },
-    ...(nativeEnabled ? [{ label: 'Add bot account', icon: Plus, action: () => setDialog('accounts') }] : []),
+    ...(desktop ? [{ label: 'Add bot account', icon: Plus, action: () => setDialog('accounts') }] : []),
+    { label: 'Components Studio', icon: Layers3, action: () => selectPane('studio') },
+    { label: 'Developer Console', icon: Activity, action: () => selectPane('inspector') },
     ...ws.channels.filter(channel => channel.type !== 4).map(channel => ({
       label: channelName(channel), icon: () => <ChannelIcon type={channel.type} />, action: () => { ws.navigateChannel(channel.id); selectPane('chat') },
     })),
@@ -115,7 +117,15 @@ export function App() {
             onArchives: () => { void ws.archive().then(items => notify(items.length ? `${items.length} threads added to the sidebar` : 'No archived public threads found'), reason => notify(errorText(reason))) },
           }} />}
         {pane === 'settings' && <Settings onAccounts={launch} connection={ws.connection} onClear={() => setConfirm({ label: 'Clear local data', detail: 'Clear drafts, favorites, read markers, and recent channels?', run: async () => preferences.set({ drafts: {}, read: {}, favorites: [], recent: [] }) })} />}
-        {pane === 'studio' && <div className="empty-state"><Layers3 size={35} /><h2>Components Studio</h2><p>The demo release card shows how Components V2 messages appear in chat.</p><button className="secondary-button" onClick={() => { ws.navigateGuild(ws.guilds[0]?.id); setPane('chat') }}>Back to workspace</button></div>}
+        {pane === 'studio' && <Studio key={ws.accountId} channels={ws.channels} channelId={ws.channelId} demo={ws.demo} notify={notify} save={ws.sendStudio}
+          load={ws.demo ? undefined : async (channel, id) => {
+            const items = await api.message(ws.accountId, channel, id)
+            const message = items.find(item => item.id === id && item.author.id === ws.accountId)
+            if (!message) throw new Error('Choose a message owned by the active bot.')
+            if (message.components?.length) return { components: message.components, flags: 32768 }
+            if (message.embeds?.length) return { embeds: message.embeds }
+            throw new Error('This message has no components or embeds to edit.')
+          }} />}
         {pane === 'inspector' && <div className="empty-state"><Activity size={35} /><h2>Developer Console</h2><p>Live Gateway and REST activity will appear when a bot is connected.</p></div>}
       </main>
       {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError} onMember={value => { setMember(value); setDialog('member') }} /></>}
@@ -133,11 +143,14 @@ export function App() {
       }} />
       <div className="palette-list">{paletteItems.map(({ label, icon: Icon, action }) => <button key={label} onClick={() => { close(); action() }}><Icon size={17} />{label}<ChevronRight size={14} /></button>)}{!paletteItems.length && <p className="muted">No matching channels or commands.</p>}</div>
     </Modal>}
-    {dialog === 'accounts' && <Modal title="Bot accounts" description="Choose the bot you want to operate, or open the synthetic workspace." onClose={close}>
-      <div className="palette-list"><button onClick={() => { ws.activate(''); setPane('chat'); close() }}><Command size={17} /> Demo workspace<ChevronRight size={14} /></button>
-        {ws.accounts.map(account => <button key={account.id} onClick={() => { ws.activate(account.id); void ws.connect(account.id); setPane('chat'); close() }}><Avatar user={{ ...account, bot: true }} small />{account.username}<ChevronRight size={14} /></button>)}
-      </div>
-      {nativeEnabled && desktop && <button className="primary-button" disabled={doing} onClick={() => void run(ws.addAccount)}><Bot size={16} /> Add bot account</button>}
+    {dialog === 'accounts' && !confirm && <Modal title="Bot accounts" description="Choose the bot you want to operate, or open the synthetic workspace." onClose={close}>
+      <Accounts accounts={ws.accounts} current={ws.accountId} connections={ws.connections} busy={doing} notify={notify}
+        onDemo={() => { ws.activate(''); setPane('chat'); close() }}
+        onSelect={id => { if (id !== ws.accountId) ws.activate(id); void ws.connect(id); setPane('chat'); close() }}
+        onAdd={() => void run(async () => { await ws.addAccount(); setPane('chat') })}
+        onDisconnect={id => void run(() => ws.disconnect(id), false)}
+        onRemove={id => setConfirm({ label: 'Remove account', detail: 'Delete this bot’s saved credentials and conversation index from BotCord?', run: () => ws.removeAccount(id) })}
+        onIntent={(id, value) => void run(async () => { await ws.changeIntent(id, value); if (ws.connections[id]?.state === 'online') await ws.connect(id) }, false)} />
       {dialogError && <p className="error">{dialogError}</p>}
     </Modal>}
     {dialog === 'dm' && <Modal title="Open a direct message" description="Enter a Discord user ID. Discord privacy settings determine availability." onClose={close}>
