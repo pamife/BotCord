@@ -124,7 +124,7 @@ export function App() {
         onPane={selectPane} onSearch={search} onAccount={launch} onAdd={launch} onOpenDm={() => { setUserId(''); setDialog('dm') }} onGuildInfo={() => setDialog('guild')} />
       {preferences.channelPanel && <div className="resize-handle" onPointerDown={event => resize(event, 'channelWidth')} />}
       <main className="workspace-main">
-        {pane === 'chat' && <Chat key={ws.key} channel={ws.channel} guildName={ws.guild?.name} guildId={ws.guild?.id}
+        {pane === 'chat' && <Chat key={ws.key} channel={ws.channel} guildName={ws.guild?.name} guildId={ws.guild?.id} accountId={ws.accountId} channels={ws.channels} members={ws.members}
           messages={ws.messages} self={ws.account?.id} draft={draft} setDraft={setDraft} busy={ws.loading}
           pendingOlder={ws.older} more={ws.more} roster={showRoster} toggleRoster={() => preferences.set({ roster: !preferences.roster })}
           favorite={favorite} toggleFavorite={toggleFavorites} botName={ws.account?.username || 'bot'} focusId={ws.focusId} roles={ws.roles} error={ws.messageError}
@@ -202,7 +202,7 @@ export function App() {
         {!indexed.length && !dialogError && <p className="muted">No pinned messages.</p>}</div>
     </Modal>}
     {dialog === 'member' && member && <Modal title={member.nick || displayName(member.user)} description={`Discord user · ${member.user.id}`} onClose={close}>
-      <Avatar user={member.user} /><p className="muted">{ws.roles.filter(role => member.roles.includes(role.id)).map(role => role.name).join(' · ') || 'No listed roles'}</p>
+      <Avatar user={member.user} guildId={ws.guild?.id} guildAvatar={member.avatar} /><p className="muted">{ws.roles.filter(role => member.roles.includes(role.id)).map(role => role.name).join(' · ') || 'No listed roles'}</p>
       {!ws.demo && !member.user.bot && <button className="secondary-button" onClick={() => void run(() => ws.openDm(member.user.id))}>Open direct message</button>}
       {!ws.demo && ws.channelSet && <button className="secondary-button" onClick={() => { setAdminMember(member.user.id); setPane('admin'); close() }}>Manage member</button>}
       {dialogError && <p className="error">{dialogError}</p>}

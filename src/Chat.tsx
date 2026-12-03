@@ -2,10 +2,12 @@ import { ArrowDown, ArrowUp, AtSign, ChevronDown, CirclePlus, Ellipsis, Hash, Pi
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Attachments, Avatar, Components, Embeds, RichText } from './Content'
+import { Attachments, Avatar, Components, Embeds, Emoji, Mentions, RichText } from './Content'
 import { ChannelIcon } from './Navigation'
 import { channelName, displayName, isChat } from './types'
-import type { Channel, Message, Role } from './types'
+import type { Channel, Member, Message, Role } from './types'
+import { useMentionDirectory } from './useMentionDirectory'
+import { reactionEmoji } from './emojiFormat'
 import { IconButton, Menu, Modal } from './ui'
 import { hasPermission, messageLink } from './messages'
 
@@ -15,8 +17,9 @@ export type ChatActions = {
   onPins: () => void; onPin: (message: Message) => void; onJump: (id: string) => void; notify: (message: string) => void
   onArchives: () => void
 }
-export function Chat({ channel, guildName, guildId, messages, self, draft, setDraft, actions, busy, pendingOlder, more, roster, toggleRoster, favorite, toggleFavorite, botName, focusId, roles, error }: {
+export function Chat({ channel, guildName, guildId, accountId, channels, members, messages, self, draft, setDraft, actions, busy, pendingOlder, more, roster, toggleRoster, favorite, toggleFavorite, botName, focusId, roles, error }: {
   channel?: Channel; guildName?: string; guildId?: string; messages: Message[]; self?: string; draft: string; setDraft: (draft: string) => void
+  accountId: string; channels: Channel[]; members: Member[]
   actions: ChatActions; busy: boolean; pendingOlder: boolean; more: boolean; roster: boolean; toggleRoster: () => void
   favorite: boolean; toggleFavorite: () => void; botName: string; focusId?: string; roles: Role[]; error: string
 }) {
@@ -34,6 +37,7 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
   const [reacting, setReacting] = useState<string>()
   const [confirmMentions, setConfirmMentions] = useState(false)
   const [massMentions, setMassMentions] = useState(false)
+  const mentions = useMentionDirectory(accountId, guildId, members, messages, roles, channels)
   const chat = isChat(channel)
   const allowed = !!channel && (channel.type === 1 || hasPermission(channel.permissions, [10, 11, 12].includes(channel.type) ? 38 : 11))
   const canModerate = hasPermission(channel?.permissions, 13)
@@ -89,11 +93,7 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
     finally { setSubmitting(false) }
   }
   const clipboard = (text: string) => { void navigator.clipboard.writeText(text).then(() => actions.notify('Copied to clipboard'), () => actions.notify('Clipboard unavailable')) }
-  const mention = (content: string) => content.replace(/<(@[!&]?|#)(\d{17,20})>/g, (original, prefix: string, id: string) => {
-    const label = prefix === '@&' ? roles.find(role => role.id === id)?.name : prefix.startsWith('@') ? messages.find(message => message.author.id === id)?.author.username : id === channel?.id ? name : undefined
-    return label ? `\`${prefix === '#' ? '#' : '@'}${label}\`` : original
-  })
-  return <section className="conversation" aria-label="Conversation">
+  return <Mentions.Provider value={mentions}><section className="conversation" aria-label="Conversation">
     <header className="conversation-header">
       <span className="conversation-heading-icon"><ChannelIcon type={channel?.type} size={21} /></span>
       <div className="conversation-title"><div>{guildName && <span>{guildName}<ChevronDown size={11} /></span>}<strong>{channel ? name : 'Workspace'}</strong></div>
@@ -136,17 +136,18 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
                   return <div key={row.key} className="virtual-row" data-index={row.index} ref={virtual.measureElement} style={{ transform: `translateY(${row.start}px)` }}>
                     {newDate && <div className="day-divider"><span>{date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span></div>}
                     <article className={`message ${grouped ? 'message-grouped' : ''} ${focusId === message.id ? 'message-highlight' : ''}`}>
-                      {message.message_reference && <button className="reply-preview" onClick={() => actions.onJump(message.message_reference!.message_id)}><Reply size={13} /><span>{message.referenced_message ? `${displayName(message.referenced_message.author)} · ${message.referenced_message.content || 'Attachment'}` : 'Referenced message'}</span></button>}
-                      <div className="message-avatar">{!grouped && <Avatar user={message.author} />}</div>
+                      {message.message_reference && <div className="reply-preview"><button type="button" className="reply-jump" onClick={() => actions.onJump(message.message_reference!.message_id)}><Reply size={13} /><strong>{message.referenced_message ? message.referenced_message.member?.nick || mentions.user[message.referenced_message.author.id] || displayName(message.referenced_message.author) : 'Referenced message'}</strong></button>
+                        {message.referenced_message && <span className="reply-preview-content">{message.referenced_message.content ? <RichText content={message.referenced_message.content.split('\n')[0]} inline /> : 'Attachment or component'}</span>}</div>}
+                      <div className="message-avatar">{!grouped && <Avatar user={message.author} guildId={guildId} guildAvatar={message.member?.avatar} />}</div>
                       <div className="message-body">
-                        {!grouped && <div className="message-meta"><strong>{displayName(message.author)}</strong>{message.author.bot && <span className="app-tag">APP</span>}<time dateTime={message.timestamp} title={date.toLocaleString()}>{date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></div>}
-                        {message.content && <RichText content={mention(message.content)} />}
-                        {!!message.components?.length && <Components components={message.components} />}
+                        {!grouped && <div className="message-meta"><strong>{message.member?.nick || mentions.user[message.author.id] || displayName(message.author)}</strong>{message.author.bot && <span className="app-tag">APP</span>}<time dateTime={message.timestamp} title={date.toLocaleString()}>{date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</time></div>}
+                        {message.content && <RichText content={message.content} />}
+                        {!!message.components?.length && <Components components={message.components} attachments={message.attachments} />}
                         {!!message.embeds?.length && <Embeds embeds={message.embeds} />}
-                        {!!message.attachments?.length && <Attachments files={message.attachments} />}
+                        {!!message.attachments?.length && !((message.flags || 0) & 32768) && <Attachments files={message.attachments} />}
                         {(!message.content && !message.components?.length && !message.embeds?.length && !message.attachments?.length) && <small className="muted">Message content unavailable</small>}
                         {message.edited_timestamp && <small className="edited">edited</small>}
-                        {!!message.reactions?.length && <div className="reactions">{message.reactions.map(({ count, me, emoji }) => <button key={emoji.id || emoji.name} className={me ? 'reaction-active' : ''} onClick={() => actions.onReact(message, emoji.id ? `${emoji.name}:${emoji.id}` : emoji.name, me)}>{emoji.id ? <img src={`https://cdn.discordapp.com/emojis/${emoji.id}.webp?size=32`} alt={emoji.name} /> : emoji.name}<span>{count}</span></button>)}</div>}
+                        {!!message.reactions?.length && <div className="reactions">{message.reactions.map(({ count, me, emoji }) => <button key={emoji.id || emoji.name} className={me ? 'reaction-active' : ''} aria-pressed={me} onClick={() => actions.onReact(message, reactionEmoji({ ...emoji, id: emoji.id ?? null }), me)}><Emoji emoji={{ ...emoji, id: emoji.id ?? null }} /><span>{count}</span></button>)}</div>}
                         {reacting === message.id && <div className="reactions quick-reactions">{['👍', '❤️', '🚀', '👀', '✅'].map(emoji => <button key={emoji} onClick={() => { actions.onReact(message, emoji, false); setReacting(undefined) }}>{emoji}</button>)}</div>}
                       </div>
                       <div className="message-tools">
@@ -189,5 +190,5 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
     {confirmMentions && <Modal title="Allow mass mentions?" description="Discord may notify channel members when this message contains @everyone or @here." onClose={() => setConfirmMentions(false)}>
       <div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmMentions(false)}>Cancel</button><button className="danger-button" onClick={() => { setMassMentions(true); setConfirmMentions(false) }}>Allow this message</button></div>
     </Modal>}
-  </section>
+  </section></Mentions.Provider>
 }

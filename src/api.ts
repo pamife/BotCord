@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Account, Attachment, Channel, ChannelSet, Guild, Member, Message } from './types'
 
 export const desktop = isTauri()
-export type Operation = 'guilds' | 'guild' | 'dms' | 'messages' | 'message' | 'message_exact' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'members' | 'dm' | 'archive'
+export type Operation = 'guilds' | 'guild' | 'dms' | 'messages' | 'message' | 'message_exact' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'member' | 'members' | 'dm' | 'archive'
 export const rpc = <T>(accountId: string, operation: Operation, args: Record<string, unknown> = {}) => invoke<T>('discord', { accountId, operation, args })
 export const api = {
   accounts: () => invoke<Account[]>('accounts'),
@@ -23,6 +23,7 @@ export const api = {
   react: (id: string, channelId: string, messageId: string, emoji: string, remove: boolean) => rpc<void>(id, 'react', { channelId, messageId, emoji, remove }),
   pins: (id: string, channelId: string) => rpc<Message[]>(id, 'pins', { channelId }),
   members: (id: string, guildId: string, query?: string, after?: string) => rpc<Member[]>(id, 'members', { guildId, query, after }),
+  member: (id: string, guildId: string, userId: string) => rpc<Member>(id, 'member', { guildId, userId }),
   openDm: (id: string, userId: string) => rpc<Channel>(id, 'dm', { userId }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   admin: (accountId: string, args: Record<string, unknown>) => invoke<unknown>('manage_guild', { accountId, args }),

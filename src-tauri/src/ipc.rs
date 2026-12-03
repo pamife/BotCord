@@ -328,6 +328,12 @@ pub async fn discord(
             )
             .await
         }
+        "member" => {
+            let guild = args.guild()?;
+            let user = args.user()?;
+            rest.get(&app, id, &format!("/guilds/{guild}/members/{user}"))
+                .await
+        }
         "members" => {
             let guild = args.guild()?;
             if let Some(query) = args.query.as_deref().filter(|query| !query.is_empty()) {
