@@ -86,6 +86,27 @@ jobs:
           name: BotCord-Windows-x64
           path: release/assets/*
           if-no-files-found: error
+      - name: Check out BotCord 0.1.0 for the upgrade smoke test
+        if: github.ref_name == 'v0.1.1'
+        uses: actions/checkout@v6
+        with:
+          ref: 79250792da3f7f82aab581aca0331573a0b4310e
+          path: upgrade-baseline
+          persist-credentials: false
+      - name: Verify that the NSIS upgrade preserves settings and accounts
+        if: github.ref_name == 'v0.1.1'
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'src-tauri/target'
+          Push-Location upgrade-baseline
+          try {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            npm run tauri build -- --ci --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          node scripts/windows-upgrade-smoke.mjs src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/BotCord_0.1.0_x64-setup.exe release/assets/BotCord_0.1.1_x64-setup.exe 0.1.1
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

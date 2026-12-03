@@ -44,7 +44,7 @@ function stage(signed) {
   const setup = `BotCord_${version}_x64-setup.exe`
   const msi = `BotCord_${version}_x64.msi`
   const msiDirectory = join(target, 'bundle', 'msi')
-  const msiSources = readdirSync(msiDirectory).filter(file => file.endsWith('.msi'))
+  const msiSources = readdirSync(msiDirectory).filter(file => file.startsWith(`BotCord_${version}_x64_`) && file.endsWith('.msi'))
   if (msiSources.length !== 1) throw new Error('Expected exactly one x64 MSI from Tauri.')
   const sources = [[join(target, 'bundle', 'nsis', setup), setup], [join(msiDirectory, msiSources[0]), msi]]
   const installers = sources.map(([source, name]) => {

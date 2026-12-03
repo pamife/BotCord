@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed member grouping by Discord role hierarchy, including hoisted roles, display colors, server identities, and Gateway presence updates.
+- Added Discord-specific message formatting for subtext, timestamps, formatted spoilers, mentions, custom emojis, and richer Components V2, embeds, attachments, and replies.
+- Added a searchable Unicode and server emoji picker with animated previews, skin tones, recents, favorites, composer autocomplete, reactions, and Studio integration.
+- Added a release smoke test for upgrading from 0.1.0 with existing settings and bot accounts.
+
 ## 0.1.0
 
 - Added the Windows desktop workspace, synthetic demo, custom window chrome, adjustable panels, command palette, and three themes.

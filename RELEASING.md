@@ -30,4 +30,6 @@ The workflow publishes the per-user NSIS installer, an x64 MSI, an installer-fre
 
 ## Upgrade smoke test
 
+The 0.1.1 release job installs the 0.1.0 NSIS build and verifies that the updated build preserves appearance settings, saved bot accounts, and the associated Windows credentials. Install 0.1.1 manually over an unsigned 0.1.0 installation to enroll it in signed updates.
+
 Install the previous signed version, change a setting, and save a staging bot account. Open **Settings → About**, check for updates, and install the new version. Reopen BotCord and verify the setting, saved account, and reported version. Perform a separate pass with the MSI if that installer is published. Use a disposable Windows profile when testing a clean installation and uninstallation.
