@@ -4,6 +4,7 @@ import { api, desktop, encodeFiles, errorText, localAttachments, rpc } from './a
 import { beacon, demoAccount, demoChannels, demoDm, demoGuilds, demoMembers, demoMessages, demoRoles } from './demo'
 import { mergeMessages as merge } from './messages'
 import { applyRoleSignal, applyRosterSignal, memberName, mergeRosterMembers, type RosterCache } from './rosterModel'
+import { emojiRevisionKey } from './useEmojiCatalog'
 import { usePreferences } from './store'
 import { isChat } from './types'
 import type { Account, Channel, ChannelSet, Connection, Guild, Member, Message, Signal } from './types'
@@ -43,6 +44,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   const [refresh, setRefresh] = useState(0)
   const [workspaceRefresh, setWorkspaceRefresh] = useState(0)
   const [rosters, setRosters] = useState<RosterCache>({})
+  const [emojiRevisions, setEmojiRevisions] = useState<Record<string, number>>({})
   const pending = useRef<Signal[]>([])
   const generation = useRef(0)
   const memberSequence = useRef(0)
@@ -81,6 +83,12 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       if (diagnostics) setEvents(previous => [...previous, ...batch.filter(event => event.name === 'GATEWAY' || event.name === 'REST')].slice(-350))
       else setEvents(previous => previous.length ? [] : previous)
       setRosters(current => batch.reduce(applyRosterSignal, current))
+      const emojiUpdates = batch.flatMap(signal => emojiRevisionKey(signal) || [])
+      if (emojiUpdates.length) setEmojiRevisions(previous => {
+        const next = { ...previous }
+        for (const key of emojiUpdates) next[key] = (next[key] || 0) + 1
+        return next
+      })
       for (const signal of batch) {
         const { name, data, accountId: id } = signal
         if (name === 'CONNECTION') { setConnections(current => ({ ...current, [id]: data as Connection })); continue }
@@ -380,7 +388,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   return {
     accounts, account, accountId, demo, connection, connections, guildId, guilds: selectedGuilds, channelId, channels, channel,
     guild: selectedGuilds.find(item => item.id === guildId), members: visibleMembers, roles, memberError, query, setQuery, moreMembers: !demo && moreMembers,
-    memberRoster, memberTotal: demo ? demoMembers.length : memberRoster?.total,
+    memberRoster, memberTotal: demo ? demoMembers.length : memberRoster?.total, emojiRevisions,
     pagingMembers, loadMoreMembers,
     messages, messageError, key, loading, older, more, focusId, events, channelSet,
     activate, connect, disconnect, addAccount, removeAccount, changeIntent, navigateGuild, navigateChannel, send, sendStudio,

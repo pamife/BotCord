@@ -1,8 +1,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Account, Attachment, Channel, ChannelSet, Guild, Member, Message } from './types'
+import type { DiscordEmoji } from './emojiFormat'
 
 export const desktop = isTauri()
-export type Operation = 'guilds' | 'guild' | 'dms' | 'messages' | 'message' | 'message_exact' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'member' | 'members' | 'dm' | 'archive'
+export type Operation = 'guilds' | 'guild' | 'guild_emojis' | 'dms' | 'messages' | 'message' | 'message_exact' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'member' | 'members' | 'dm' | 'archive'
 export const rpc = <T>(accountId: string, operation: Operation, args: Record<string, unknown> = {}) => invoke<T>('discord', { accountId, operation, args })
 export const api = {
   accounts: () => invoke<Account[]>('accounts'),
@@ -13,6 +14,7 @@ export const api = {
   setIntent: (accountId: string, enabled: boolean) => invoke<Account>('set_message_content', { accountId, enabled }),
   guilds: (id: string) => rpc<Guild[]>(id, 'guilds'),
   guild: (id: string, guildId: string) => rpc<ChannelSet>(id, 'guild', { guildId }),
+  guildEmojis: (id: string, guildId: string) => rpc<DiscordEmoji[]>(id, 'guild_emojis', { guildId }),
   dms: (id: string) => rpc<Channel[]>(id, 'dms'),
   messages: (id: string, channelId: string, before?: string) => rpc<Message[]>(id, 'messages', { channelId, before }),
   message: (id: string, channelId: string, messageId: string) => rpc<Message[]>(id, 'message', { channelId, messageId }),

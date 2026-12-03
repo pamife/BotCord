@@ -1,7 +1,9 @@
-import { ChevronRight, CirclePlus, Download, GripVertical, Layers3, Paperclip, Redo2, Send, Trash2, Undo2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ChevronRight, CirclePlus, Download, GripVertical, Layers3, Paperclip, Redo2, Send, Smile, Trash2, Undo2, Upload } from 'lucide-react'
+import { createContext, useContext, useId, useRef, useState } from 'react'
 import { errorText } from './api'
-import { Components, Embeds } from './Content'
+import { Components, Embeds, Emoji } from './Content'
+import { EmojiPicker } from './EmojiPicker'
+import { emojiMarkup, type DiscordEmoji } from './emojiFormat'
 import { hasPermission, validId } from './messages'
 import { childTypes, componentOf, editComponent, getComponent, initialEmbed, names, template, templates, validateStudio } from './studioModel'
 import type { Path, StudioPayload } from './studioModel'
@@ -11,6 +13,7 @@ import { IconButton } from './ui'
 
 const draftKey = 'botcord-studio'
 const defaultDoc = () => template('Release')
+const StudioEmojiPermissions = createContext<string | undefined>(undefined)
 function storedDraft(): StudioPayload {
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey) || 'null')
@@ -133,7 +136,7 @@ export function Studio({ channels, channelId, demo, notify, save, load, webhook 
     try { change(await load(effective, editId.trim())); select([0]); notify('Message loaded') }
     catch (reason) { notify(errorText(reason)) } finally { setBusy(false) }
   }
-  return <section className="tool-pane studio">
+  return <StudioEmojiPermissions.Provider value={writeable.find(channel => channel.id === effective)?.permissions}><section className="tool-pane studio">
     <header className="tool-header"><Layers3 size={21} /><div><h1>Components Studio</h1><p>Build and preview messages. Interactive controls run through the bot’s own handlers.</p></div></header>
     <div className="studio-toolbar">
       <div className="segmented"><button aria-pressed={!embeds} onClick={() => { if (embeds) change(defaultDoc()) }}>Components V2</button><button aria-pressed={embeds} onClick={() => { if (!embeds) change({ embeds: [initialEmbed] }) }}>Embeds</button></div>
@@ -159,8 +162,20 @@ export function Studio({ channels, channelId, demo, notify, save, load, webhook 
             const edit = (value: Embed) => change({ embeds: (doc.embeds || []).map((item, i) => i === index ? value : item) })
             return <div key={index} className="stack embed-edit"><div className="row-between"><strong>Embed {index + 1}</strong><IconButton label="Remove embed" onClick={() => change({ embeds: doc.embeds?.filter((_, i) => i !== index) })}><Trash2 size={16} /></IconButton></div>
               <Field name="Title" value={embed.title} change={title => edit({ ...embed, title })} />
-              <Field name="Description" value={embed.description} change={description => edit({ ...embed, description })} multiline />
+              <Field name="Description" value={embed.description} change={description => edit({ ...embed, description })} multiline emoji />
               <Field name="Footer" value={embed.footer?.text} change={text => edit({ ...embed, footer: { text } })} />
+              {(Array.isArray(embed.fields) ? embed.fields : []).map((field, fieldIndex) => {
+                if (!field || typeof field !== 'object') return <p key={fieldIndex} className="error">Correct this field in the JSON editor.</p>
+                const update = (value: typeof field) => edit({ ...embed, fields: embed.fields?.map((row, i) => i === fieldIndex ? value : row) })
+                return <div key={fieldIndex} className="stack embed-edit"><div className="row-between"><strong>Field {fieldIndex + 1}</strong>
+                  <IconButton label="Remove embed field" onClick={() => edit({ ...embed, fields: embed.fields?.filter((_, i) => i !== fieldIndex) })}><Trash2 size={16} /></IconButton></div>
+                  <Field name="Field name" value={field.name} change={name => update({ ...field, name })} emoji />
+                  <Field name="Field value" value={field.value} change={value => update({ ...field, value })} multiline emoji />
+                  <label className="check"><input type="checkbox" checked={!!field.inline} onChange={event => update({ ...field, inline: event.target.checked })} /> Inline field</label>
+                </div>
+              })}
+              <button type="button" className="secondary-button" disabled={(embed.fields?.length || 0) >= 25}
+                onClick={() => edit({ ...embed, fields: [...(Array.isArray(embed.fields) ? embed.fields : []), { name: 'Field', value: 'Value' }] })}><CirclePlus size={14} /> Add field</button>
             </div>
           })}<button className="secondary-button" disabled={(doc.embeds?.length || 0) >= 10} onClick={() => change({ embeds: [...(doc.embeds || []), initialEmbed] })}><CirclePlus size={15} />Add embed</button></div>
             : <div className="structure">
@@ -188,7 +203,7 @@ export function Studio({ channels, channelId, demo, notify, save, load, webhook 
       {!!files.length && <button className="secondary-button" title={files.map(file => file.name).join(', ')} onClick={() => setFiles([])}>Clear {files.length} files</button>}
       <span className="status-spacer" /><button className="primary-button" disabled={busy || (!effective && !webhookMode)} onClick={() => void send()}><Send size={15} />{editId ? 'Save edit' : 'Send message'}</button>
     </div>
-  </section>
+  </section></StudioEmojiPermissions.Provider>
 }
 
 function Tree({ items, selection, choose, move, prefix = [] }: {
@@ -210,12 +225,40 @@ function Tree({ items, selection, choose, move, prefix = [] }: {
     </div>
   })}</>
 }
-function Field({ name, value, change, multiline }: { name: string; value?: string; change: (value: string) => void; multiline?: boolean }) {
-  return <label className="stack">{name}{multiline ? <textarea className="field" value={value || ''} onChange={event => change(event.target.value)} /> : <input className="field" value={value || ''} onChange={event => change(event.target.value)} />}</label>
+function Field({ name, value, change, multiline, emoji }: { name: string; value?: string; change: (value: string) => void; multiline?: boolean; emoji?: boolean }) {
+  const permissions = useContext(StudioEmojiPermissions)
+  const id = useId()
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const [range, setRange] = useState<[number, number]>()
+  return <div className="stack">
+    <div className="row-between"><label htmlFor={id}>{name}</label>
+      {emoji && <IconButton label={`Choose emoji for ${name.toLowerCase()}`} onClick={() => setRange([
+        input.current?.selectionStart ?? value?.length ?? 0, input.current?.selectionEnd ?? value?.length ?? 0,
+      ])}><Smile size={16} /></IconButton>}
+    </div>
+    {multiline ? <textarea id={id} ref={node => { input.current = node }} className="field" value={value || ''} onChange={event => change(event.target.value)} />
+      : <input id={id} ref={node => { input.current = node }} className="field" value={value || ''} onChange={event => change(event.target.value)} />}
+    {range && <EmojiPicker permissions={permissions} onClose={() => setRange(undefined)} onPick={selection => {
+      const current = value || ''
+      const markup = emojiMarkup(selection)
+      change(current.slice(0, range[0]) + markup + current.slice(range[1]))
+      const next = range[0] + markup.length
+      requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(next, next) })
+    }} />}
+  </div>
+}
+function ButtonEmoji({ value, change }: { value?: DiscordEmoji; change: (emoji?: DiscordEmoji) => void }) {
+  const permissions = useContext(StudioEmojiPermissions)
+  const [open, setOpen] = useState(false)
+  return <div className="row-between"><span>Emoji {value && <Emoji emoji={value} />}</span>
+    <span><IconButton label="Choose button emoji" onClick={() => setOpen(true)}><Smile size={16} /></IconButton>
+      {value && <IconButton label="Remove button emoji" onClick={() => change(undefined)}><Trash2 size={15} /></IconButton>}</span>
+    {open && <EmojiPicker permissions={permissions} onPick={change} onClose={() => setOpen(false)} />}
+  </div>
 }
 const hex = (color?: number) => `#${(typeof color === 'number' ? color & 0xffffff : 0xd3ef84).toString(16).padStart(6, '0')}`
 function Properties({ component, change }: { component: Component; change: (component: Component) => void }) {
-  if (component.type === 10) return <Field name="Markdown" value={component.content} change={content => change({ ...component, content })} multiline />
+  if (component.type === 10) return <Field name="Markdown" value={component.content} change={content => change({ ...component, content })} multiline emoji />
   if (component.type === 17) return <label>Accent color <input type="color" value={hex(component.accent_color)} onChange={event => change({ ...component, accent_color: parseInt(event.target.value.slice(1), 16) })} /></label>
   if (component.type === 14) return <><label className="check"><input type="checkbox" checked={component.divider !== false} onChange={event => change({ ...component, divider: event.target.checked })} /> Show divider</label><label>Spacing<select className="field" value={Number(component.spacing || 1)} onChange={event => change({ ...component, spacing: Number(event.target.value) })}><option value={1}>Small</option><option value={2}>Large</option></select></label></>
   if (component.type === 2) {
@@ -229,7 +272,7 @@ function Properties({ component, change }: { component: Component; change: (comp
         else change({ ...rest, style: next, custom_id: custom_id || `botcord_${crypto.randomUUID().slice(0, 8)}` })
       }}>{['Primary', 'Secondary', 'Success', 'Danger', 'Link', 'Premium'].map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select></label>
       {style !== 6 && <><Field name="Label" value={component.label} change={label => change({ ...component, label })} />
-        <Field name="Emoji" value={(component.emoji as { name?: string } | undefined)?.name} change={name => change({ ...component, emoji: name ? { name } : undefined })} /></>}
+        <ButtonEmoji value={component.emoji as DiscordEmoji | undefined} change={emoji => change({ ...component, emoji: emoji?.id ? emoji : emoji?.name ? { name: emoji.name } : undefined })} /></>}
       {style === 5 ? <Field name="HTTPS URL" value={String(component.url || '')} change={url => change({ ...component, url })} />
         : style === 6 ? <Field name="SKU ID" value={String(component.sku_id || '')} change={sku_id => change({ ...component, sku_id })} />
           : <Field name="Custom ID" value={String(component.custom_id || '')} change={custom_id => change({ ...component, custom_id })} />}

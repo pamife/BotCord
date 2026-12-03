@@ -203,6 +203,7 @@ pub async fn discord(
     match operation.as_str() {
         "guilds" => guilds::list(&app, rest, id).await,
         "guild" => guilds::workspace(&app, rest, id, args.guild()?).await,
+        "guild_emojis" => crate::emojis::available(&app, rest, id, args.guild()?).await,
         "dms" => Ok(json!(sessions.db.dms(account_id).await?)),
         "dm" => {
             let recipient = args.user()?;

@@ -6,6 +6,7 @@ mod credentials;
 mod database;
 mod developer;
 mod diagnostics;
+mod emojis;
 mod error;
 mod gateway;
 mod guilds;

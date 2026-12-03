@@ -19,6 +19,7 @@ import { hasPermission, validId } from './messages'
 import type { Member, Message } from './types'
 import { BrandMark, IconButton, Modal } from './ui'
 import { useWorkspace } from './useWorkspace'
+import { EmojiScope } from './useEmojiCatalog'
 
 export function App() {
   const [pane, setPane] = useState<Pane>('chat')
@@ -123,7 +124,7 @@ export function App() {
         demo={ws.demo} connection={ws.connection} pane={pane} onGuild={ws.navigateGuild} onChannel={ws.navigateChannel}
         onPane={selectPane} onSearch={search} onAccount={launch} onAdd={launch} onOpenDm={() => { setUserId(''); setDialog('dm') }} onGuildInfo={() => setDialog('guild')} />
       {preferences.channelPanel && <div className="resize-handle" onPointerDown={event => resize(event, 'channelWidth')} />}
-      <main className="workspace-main">
+      <main className="workspace-main"><EmojiScope.Provider value={{ accountId: ws.accountId, guildId: ws.guildId, guilds: ws.guilds, revisions: ws.emojiRevisions }}>
         {pane === 'chat' && <Chat key={ws.key} channel={ws.channel} guildName={ws.guild?.name} guildId={ws.guild?.id} accountId={ws.accountId} channels={ws.channels} members={ws.members}
           messages={ws.messages} self={ws.account?.id} draft={draft} setDraft={setDraft} busy={ws.loading}
           pendingOlder={ws.older} more={ws.more} roster={showRoster} toggleRoster={() => preferences.set({ roster: !preferences.roster })}
@@ -153,7 +154,7 @@ export function App() {
           channel={ws.channel} context={ws.channelSet} request={data => api.developer(ws.accountId, data)} notify={notify} confirm={confirmAction} />}
         {pane === 'admin' && <Admin key={`${ws.accountId}:${ws.guildId}:${adminMember || ''}`} guild={ws.guild} context={ws.channelSet} members={ws.members}
           roles={ws.roles} channels={ws.channels} initialMember={adminMember} currentChannel={ws.channelId} request={data => api.admin(ws.accountId, data)} confirm={confirmAction} />}
-      </main>
+      </EmojiScope.Provider></main>
       {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError}
         guildId={ws.guildId} roster={ws.memberRoster} total={ws.memberTotal} approximate={ws.channelSet?.guild.approximate_member_count}
         more={ws.moreMembers} paging={ws.pagingMembers} loadMore={() => void ws.loadMoreMembers()} onMember={value => { setMember(value); setDialog('member') }} /></>}
