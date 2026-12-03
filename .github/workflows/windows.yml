@@ -1,0 +1,88 @@
+name: Windows CI and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: npm ci
+      - run: cargo +stable fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo +stable clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run tauri build -- --ci --debug --no-bundle -- --locked
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: windows-2025
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install the Windows x64 toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Configure the public update feed
+        env:
+          BOTCORD_UPDATER_PUBLIC_KEY: ${{ vars.BOTCORD_UPDATER_PUBLIC_KEY }}
+          BOTCORD_PRIVATE_SOURCE: ${{ github.event.repository.private }}
+        run: node scripts/windows-release.mjs configure
+      - name: Build signed installers
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Set the repository updater signing secret before tagging a release.' }
+          npm run tauri build -- --ci --target x86_64-pc-windows-msvc --bundles nsis,msi --config release/tauri.signed.json -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage portable build, signed packages, manifest, and checksums
+        run: |
+          node scripts/windows-release.mjs stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Compress-Archive -LiteralPath 'release/portable/BotCord.exe','release/portable/BotCord.portable' -DestinationPath "release/assets/BotCord_${version}_x64-portable.zip"
+          node scripts/windows-release.mjs checksums
+      - uses: actions/upload-artifact@v6
+        with:
+          name: BotCord-Windows-x64
+          path: release/assets/*
+          if-no-files-found: error
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'A release already exists for this tag.' }
+          $assets = (Get-ChildItem release/assets -File).FullName
+          gh release create "$env:GITHUB_REF_NAME" $assets --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "BotCord $env:GITHUB_REF_NAME" --notes-file release/notes.md
