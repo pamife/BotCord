@@ -1,0 +1,161 @@
+import { Activity, Bot, ChevronRight, Command, Layers3, Minus, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Square, X } from 'lucide-react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, PointerEvent } from 'react'
+import { desktop, errorText } from './api'
+import { Avatar } from './Content'
+import { Chat } from './Chat'
+import { ChannelIcon, Navigation } from './Navigation'
+import type { Pane } from './Navigation'
+import { Roster } from './Roster'
+import { Settings } from './Settings'
+import { usePreferences } from './store'
+import { channelName, displayName } from './types'
+import type { Member, Message } from './types'
+import { BrandMark, IconButton, Modal } from './ui'
+import { useWorkspace } from './useWorkspace'
+
+const nativeEnabled = false
+
+export function App() {
+  const [pane, setPane] = useState<Pane>('chat')
+  const [dialog, setDialog] = useState('')
+  const [filter, setFilter] = useState('')
+  const [toast, setToast] = useState('')
+  const [member, setMember] = useState<Member>()
+  const [indexed, setIndexed] = useState<Message[]>([])
+  const [confirm, setConfirm] = useState<{ label: string; detail: string; run: () => Promise<void> }>()
+  const [doing, setDoing] = useState(false)
+  const [userId, setUserId] = useState('')
+  const [dialogError, setDialogError] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const preferences = usePreferences()
+  const notify = useCallback((message: string) => {
+    setToast(message)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setToast(''), 4000)
+  }, [])
+  const ws = useWorkspace(notify, nativeEnabled)
+  const favorite = preferences.favorites.includes(ws.channelId)
+  const draft = preferences.drafts[ws.key] || ''
+  const setDraft = (value: string) => {
+    const drafts = { ...usePreferences.getState().drafts }
+    delete drafts[ws.key]
+    if (value) drafts[ws.key] = value
+    preferences.set({ drafts: Object.fromEntries(Object.entries(drafts).slice(-100)) })
+  }
+  const toggleFavorites = () => preferences.set({ favorites: favorite ? preferences.favorites.filter(item => item !== ws.channelId) : [...preferences.favorites, ws.channelId] })
+  const close = () => { setDialog(''); setDialogError('') }
+  const selectPane = (next: Pane) => setPane(next)
+  const search = useCallback(() => { setFilter(''); setDialog('search') }, [])
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); search() }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  }, [search])
+  useEffect(() => {
+    document.documentElement.dataset.theme = preferences.theme
+    document.documentElement.style.setProperty('--accent', preferences.accent)
+  }, [preferences.accent, preferences.theme])
+  function resize(event: PointerEvent<HTMLDivElement>, edge: 'channelWidth' | 'rosterWidth') {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const starting = preferences[edge]
+    const x = event.clientX
+    const target = event.currentTarget
+    const move = (next: globalThis.PointerEvent) => {
+      const difference = (next.clientX - x) * (edge === 'channelWidth' ? 1 : -1)
+      preferences.set({ [edge]: Math.min(380, Math.max(175, starting + difference)) })
+    }
+    const stop = () => { target.removeEventListener('pointermove', move); target.removeEventListener('lostpointercapture', stop) }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('lostpointercapture', stop)
+  }
+  async function run(action: () => Promise<void>, hide = true) {
+    setDoing(true)
+    setDialogError('')
+    try { await action(); if (hide) { close(); setConfirm(undefined) } }
+    catch (error) { setDialogError(errorText(error)) }
+    finally { setDoing(false) }
+  }
+  const paletteItems = [
+    { label: 'Settings', icon: Settings2, action: () => selectPane('settings') },
+    ...(nativeEnabled ? [{ label: 'Add bot account', icon: Plus, action: () => setDialog('accounts') }] : []),
+    ...ws.channels.filter(channel => channel.type !== 4).map(channel => ({
+      label: channelName(channel), icon: () => <ChannelIcon type={channel.type} />, action: () => { ws.navigateChannel(channel.id); selectPane('chat') },
+    })),
+  ].filter(item => item.label.toLowerCase().includes(filter.toLowerCase())).slice(0, 30)
+  const launch = () => setDialog('accounts')
+  const showRoster = pane === 'chat' && preferences.roster && ws.guildId !== '@me'
+  return <div className="app-shell" data-density={preferences.density} style={{ '--channel-width': `${preferences.channelWidth}px`, '--roster-width': `${preferences.rosterWidth}px` } as CSSProperties}>
+    <header className="titlebar" data-tauri-drag-region>
+      <div className="wordmark" data-tauri-drag-region><span className="brand-icon"><BrandMark size={20} /></span><strong>BotCord</strong><span className="titlebar-line" /> <small>WORKSPACE</small></div>
+      <button className="global-search" onClick={search}><Search size={16} /><span>Search channels or commands</span><kbd>Ctrl K</kbd></button>
+      <div className="titlebar-actions">
+        <span className="environment"><i className={`status-dot ${ws.connection.state}`} />{ws.demo ? 'Demo mode' : ws.connection.state}</span>
+        {desktop && <div className="window-controls"><IconButton label="Minimize" onClick={() => void getCurrentWindow().minimize()}><Minus size={16} /></IconButton><IconButton label="Toggle maximize" onClick={() => void getCurrentWindow().toggleMaximize()}><Square size={13} /></IconButton><IconButton label="Close BotCord" className="close-window" onClick={() => void getCurrentWindow().close()}><X size={17} /></IconButton></div>}
+      </div>
+    </header>
+    <div className="app-body">
+      <Navigation guilds={ws.guilds} guildId={ws.guildId} channels={ws.channels} channelId={ws.channelId} account={ws.account}
+        demo={ws.demo} connection={ws.connection} pane={pane} onGuild={ws.navigateGuild} onChannel={ws.navigateChannel}
+        onPane={selectPane} onSearch={search} onAccount={launch} onAdd={launch} onOpenDm={() => { setUserId(''); setDialog('dm') }} />
+      {preferences.channelPanel && <div className="resize-handle" onPointerDown={event => resize(event, 'channelWidth')} />}
+      <main className="workspace-main">
+        {pane === 'chat' && <Chat key={ws.key} channel={ws.channel} guildName={ws.guild?.name} guildId={ws.guild?.id}
+          messages={ws.messages} self={ws.account?.id} draft={draft} setDraft={setDraft} busy={ws.loading}
+          pendingOlder={ws.older} more={ws.more} roster={showRoster} toggleRoster={() => preferences.set({ roster: !preferences.roster })}
+          favorite={favorite} toggleFavorite={toggleFavorites} botName={ws.account?.username || 'bot'} focusId={ws.focusId} roles={ws.roles} error={ws.messageError}
+          actions={{ onSend: ws.send, onOlder: () => void ws.loadOlder(), onReact: (message, emoji, remove) => void ws.react(message, emoji, remove),
+            onDelete: message => setConfirm({ label: 'Delete message', detail: 'Delete this message from the conversation?', run: () => ws.deleteMessage(message) }),
+            onPins: () => { setIndexed([]); setDialog('pins'); void ws.getPins().then(setIndexed, reason => setDialogError(errorText(reason))) },
+            onPin: message => { void ws.pin(message).then(() => notify('Message pinned'), reason => notify(errorText(reason))) },
+            onJump: id => void ws.jump(id), notify,
+            onArchives: () => { void ws.archive().then(items => notify(items.length ? `${items.length} threads added to the sidebar` : 'No archived public threads found'), reason => notify(errorText(reason))) },
+          }} />}
+        {pane === 'settings' && <Settings onAccounts={launch} connection={ws.connection} onClear={() => setConfirm({ label: 'Clear local data', detail: 'Clear drafts, favorites, read markers, and recent channels?', run: async () => preferences.set({ drafts: {}, read: {}, favorites: [], recent: [] }) })} />}
+        {pane === 'studio' && <div className="empty-state"><Layers3 size={35} /><h2>Components Studio</h2><p>The demo release card shows how Components V2 messages appear in chat.</p><button className="secondary-button" onClick={() => { ws.navigateGuild(ws.guilds[0]?.id); setPane('chat') }}>Back to workspace</button></div>}
+        {pane === 'inspector' && <div className="empty-state"><Activity size={35} /><h2>Developer Console</h2><p>Live Gateway and REST activity will appear when a bot is connected.</p></div>}
+      </main>
+      {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError} onMember={value => { setMember(value); setDialog('member') }} /></>}
+    </div>
+    <footer className="statusbar">
+      <IconButton label={preferences.channelPanel ? 'Hide channel sidebar' : 'Show channel sidebar'} onClick={() => preferences.set({ channelPanel: !preferences.channelPanel })}>{preferences.channelPanel ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}</IconButton>
+      <span className="status-separator" /><span><i className={`status-dot ${ws.connection.state}`} />{ws.demo ? 'Demo workspace' : ws.connection.state}</span>
+      {ws.connection.latency !== undefined && <span>{ws.connection.latency} ms</span>}
+      <span className="status-spacer" /><span>BotCord {__APP_VERSION__}</span>
+    </footer>
+    {toast && <div role="status" className="toast"><BrandMark size={17} />{toast}<IconButton label="Dismiss notification" onClick={() => setToast('')}><X size={15} /></IconButton></div>}
+    {dialog === 'search' && <Modal title="Search workspace" description="Find channels and actions in this workspace." onClose={close}>
+      <input className="field" placeholder="Type a channel or action" aria-label="Search workspace" value={filter} onChange={event => setFilter(event.target.value)} onKeyDown={event => {
+        if (event.key === 'Enter' && paletteItems[0]) { close(); paletteItems[0].action() }
+      }} />
+      <div className="palette-list">{paletteItems.map(({ label, icon: Icon, action }) => <button key={label} onClick={() => { close(); action() }}><Icon size={17} />{label}<ChevronRight size={14} /></button>)}{!paletteItems.length && <p className="muted">No matching channels or commands.</p>}</div>
+    </Modal>}
+    {dialog === 'accounts' && <Modal title="Bot accounts" description="Choose the bot you want to operate, or open the synthetic workspace." onClose={close}>
+      <div className="palette-list"><button onClick={() => { ws.activate(''); setPane('chat'); close() }}><Command size={17} /> Demo workspace<ChevronRight size={14} /></button>
+        {ws.accounts.map(account => <button key={account.id} onClick={() => { ws.activate(account.id); void ws.connect(account.id); setPane('chat'); close() }}><Avatar user={{ ...account, bot: true }} small />{account.username}<ChevronRight size={14} /></button>)}
+      </div>
+      {nativeEnabled && desktop && <button className="primary-button" disabled={doing} onClick={() => void run(ws.addAccount)}><Bot size={16} /> Add bot account</button>}
+      {dialogError && <p className="error">{dialogError}</p>}
+    </Modal>}
+    {dialog === 'dm' && <Modal title="Open a direct message" description="Enter a Discord user ID. Discord privacy settings determine availability." onClose={close}>
+      <form className="stack" onSubmit={event => { event.preventDefault(); void run(() => ws.openDm(userId.trim())) }}><input className="field" aria-label="User ID" value={userId} onChange={event => setUserId(event.target.value)} required pattern="[0-9]{17,20}" /><button className="primary-button" disabled={doing}>Open conversation</button></form>
+      {dialogError && <p className="error">{dialogError}</p>}
+    </Modal>}
+    {dialog === 'pins' && <Modal title="Pinned messages" description="Messages pinned in the current channel." onClose={close}>
+      {dialogError && <p className="error">{dialogError}</p>}
+      <div className="palette-list">{indexed.map(message => <div className="pin-row" key={message.id}><button onClick={() => { close(); void ws.jump(message.id) }}><strong>{displayName(message.author)}</strong>{message.content || 'Attachment or component'}</button><IconButton label="Unpin message" onClick={() => void run(async () => { await ws.pin(message, true); setIndexed(current => current.filter(item => item.id !== message.id)) }, false)}><X size={15} /></IconButton></div>)}
+        {!indexed.length && !dialogError && <p className="muted">No pinned messages.</p>}</div>
+    </Modal>}
+    {dialog === 'member' && member && <Modal title={member.nick || displayName(member.user)} description={`Discord user · ${member.user.id}`} onClose={close}>
+      <Avatar user={member.user} /><p className="muted">{ws.roles.filter(role => member.roles.includes(role.id)).map(role => role.name).join(' · ') || 'No listed roles'}</p>
+      {!ws.demo && !member.user.bot && <button className="secondary-button" onClick={() => void run(() => ws.openDm(member.user.id))}>Open direct message</button>}
+      {dialogError && <p className="error">{dialogError}</p>}
+    </Modal>}
+    {confirm && <Modal title={confirm.label} description={confirm.detail} onClose={() => { if (!doing) { setConfirm(undefined); setDialogError('') } }}>
+      {dialogError && <p className="error">{dialogError}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirm(undefined)} disabled={doing}>Cancel</button><button className="danger-button" onClick={() => void run(confirm.run)} disabled={doing}>{confirm.label}</button></div>
+    </Modal>}
+  </div>
+}
