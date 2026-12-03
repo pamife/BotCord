@@ -16,6 +16,10 @@ export default defineConfig({
     },
   },
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  server: {
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ['**/src-tauri/**', '**/release/**', '**/artifacts/**'] },
+  },
   test: { environment: 'jsdom' },
 })
