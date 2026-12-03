@@ -155,6 +155,7 @@ export function App() {
           roles={ws.roles} channels={ws.channels} initialMember={adminMember} currentChannel={ws.channelId} request={data => api.admin(ws.accountId, data)} confirm={confirmAction} />}
       </main>
       {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError}
+        guildId={ws.guildId} roster={ws.memberRoster} total={ws.memberTotal} approximate={ws.channelSet?.guild.approximate_member_count}
         more={ws.moreMembers} paging={ws.pagingMembers} loadMore={() => void ws.loadMoreMembers()} onMember={value => { setMember(value); setDialog('member') }} /></>}
     </div>
     <footer className="statusbar">

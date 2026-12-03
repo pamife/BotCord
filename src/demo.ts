@@ -25,7 +25,7 @@ const theo: User = { id: '900000000000000203', username: 'theo', global_name: 'T
 const jordan: User = { id: '900000000000000204', username: 'jordan', global_name: 'Jordan Lee' }
 const sam: User = { id: '900000000000000205', username: 'sam', global_name: 'Sam Rivera' }
 export const demoRoles: Role[] = [
-  { id: 'operator', name: 'Operators', color: 0xa2b4ff, position: 3, permissions: '0' },
+  { id: 'operator', name: 'Operators', color: 0xa2b4ff, position: 3, permissions: '0', hoist: true },
   { id: 'bot', name: 'Applications', color: 0xd4f477, position: 4, permissions: '8' },
   { id: 'member', name: 'Members', color: 0, position: 1, permissions: '0' },
 ]

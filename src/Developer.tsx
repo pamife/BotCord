@@ -2,6 +2,7 @@ import { Activity, CircleStop, Copy, Download, Play, RotateCw, Upload } from 'lu
 import { useRef, useState } from 'react'
 import { errorText } from './api'
 import { hasPermission, snowflakeDate, validId } from './messages'
+import { compareRoles } from './rosterModel'
 import type { Channel, ChannelSet, Signal } from './types'
 import { IconButton } from './ui'
 
@@ -153,7 +154,7 @@ function Permissions({ channel, context }: { channel?: Channel; context?: Channe
   return <div className="tool-content admin-grid">
     <div className="stack"><h2>Effective permissions</h2><p className="muted">{channel?.name || context?.guild.name || 'Select a live channel or server'}</p><code>{bits}</code>
       {context && <>
-        <p>Highest role: {[...context.roles].sort((a, b) => b.position - a.position).find(role => context.self.roles.includes(role.id))?.name || '@everyone'}</p>
+        <p>Highest role: {[...context.roles].sort(compareRoles).find(role => context.self.roles.includes(role.id))?.name || '@everyone'}</p>
         <p className="muted">Role overwrites apply after @everyone, then member-specific overwrites apply last.</p>
       </>}
       <div className="permissions-list">{permissionNames.map(([index, name]) => <span className={hasPermission(bits, index) ? 'permission-on' : 'muted'} key={index}>{hasPermission(bits, index) ? '✓' : '–'} {name}</span>)}</div>

@@ -80,12 +80,15 @@ impl Sessions {
             ));
         }
         let token = Self::token(id.to_owned()).await?;
+        let flags = session.rest.get(&app, id, "/applications/@me").await?["flags"]
+            .as_u64()
+            .unwrap_or(account.flags);
         *handle = Some(tokio::spawn(gateway::run(
             app,
             self.db.clone(),
             id.to_owned(),
             token,
-            account.message_content,
+            gateway::Features::from_application_flags(flags, account.message_content),
         )));
         Ok(())
     }

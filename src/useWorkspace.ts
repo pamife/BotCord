@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { api, desktop, encodeFiles, errorText, localAttachments, rpc } from './api'
 import { beacon, demoAccount, demoChannels, demoDm, demoGuilds, demoMembers, demoMessages, demoRoles } from './demo'
 import { mergeMessages as merge } from './messages'
+import { applyRoleSignal, applyRosterSignal, memberName, mergeRosterMembers, type RosterCache } from './rosterModel'
 import { usePreferences } from './store'
 import { isChat } from './types'
 import type { Account, Channel, ChannelSet, Connection, Guild, Member, Message, Signal } from './types'
@@ -40,6 +41,8 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   const [connections, setConnections] = useState<Record<string, Connection>>({})
   const [events, setEvents] = useState<Signal[]>([])
   const [refresh, setRefresh] = useState(0)
+  const [workspaceRefresh, setWorkspaceRefresh] = useState(0)
+  const [rosters, setRosters] = useState<RosterCache>({})
   const pending = useRef<Signal[]>([])
   const generation = useRef(0)
   const memberSequence = useRef(0)
@@ -53,7 +56,10 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   const key = `${accountId}:${channelId}`
   const messages = (demo ? demoMap[channelId] : messageMap[key]) || []
   const roles = demo ? demoRoles : channelSet?.roles || []
-  const visibleMembers = demo ? demoMembers.filter(member => (member.user.global_name || member.user.username).toLowerCase().includes(query.toLowerCase())) : members
+  const memberRoster = rosters[`${accountId}:${guildId}`]
+  const fallbackMembers = members.length ? members : !query.trim() && channelSet?.self?.user ? [channelSet.self] : []
+  const visibleMembers = demo ? demoMembers.filter(member => memberName(member).toLowerCase().includes(query.toLowerCase()))
+    : mergeRosterMembers(fallbackMembers, memberRoster, query.trim(), !query.trim() && !!memberError)
 
   useEffect(() => {
     if (!nativeEnabled || !desktop) return
@@ -61,20 +67,32 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     void api.accounts().then(value => { if (!cancelled) setAccounts(value) }, reason => { if (!cancelled) notify(errorText(reason)) })
     const listener = listen<Signal>('botcord-signal', ({ payload }) => {
       pending.current.push(payload)
-      if (pending.current.length > 500) pending.current.shift()
+      if (pending.current.length > 5000) pending.current.shift()
     })
+    return () => { cancelled = true; void listener.then(unlisten => unlisten()).catch(() => undefined) }
+  }, [nativeEnabled, notify])
+
+  useEffect(() => {
+    if (!nativeEnabled || !desktop) return
     const timer = setInterval(() => {
       const batch = pending.current.splice(0)
       if (!batch.length) return
       const { diagnostics, messageToasts } = usePreferences.getState()
       if (diagnostics) setEvents(previous => [...previous, ...batch.filter(event => event.name === 'GATEWAY' || event.name === 'REST')].slice(-350))
       else setEvents(previous => previous.length ? [] : previous)
+      setRosters(current => batch.reduce(applyRosterSignal, current))
       for (const signal of batch) {
         const { name, data, accountId: id } = signal
         if (name === 'CONNECTION') { setConnections(current => ({ ...current, [id]: data as Connection })); continue }
         if (id !== accountId) continue
-        if (name === 'READY' || name === 'RESUMED' || /^(GUILD|CHANNEL|THREAD)_(CREATE|DELETE|UPDATE)$/.test(name)) {
+        if (name === 'READY' || name === 'RESUMED' || /^GUILD_(CREATE|DELETE|UPDATE)$/.test(name)) {
           setRefresh(value => value + 1)
+        }
+        if (/^(CHANNEL|THREAD)_(CREATE|DELETE|UPDATE)$/.test(name)) setWorkspaceRefresh(value => value + 1)
+        if (/^GUILD_ROLE_(CREATE|DELETE|UPDATE)$/.test(name)) {
+          const event = data as { guild_id: string }
+          setChannelSet(current => current?.guild.id === event.guild_id ? { ...current, roles: applyRoleSignal(current.roles, signal) } : current)
+          if (event.guild_id === guildId) setWorkspaceRefresh(value => value + 1)
         }
         if (name === 'CHANNEL_CREATE' && (data as Channel).type === 1) {
           const dm = data as Channel
@@ -106,8 +124,8 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       }
     }, 100)
     const effectGeneration = generation.current
-    return () => { cancelled = true; clearInterval(timer); void listener.then(unlisten => unlisten()).catch(() => undefined) }
-  }, [accountId, channelId, nativeEnabled, notify])
+    return () => clearInterval(timer)
+  }, [accountId, channelId, guildId, nativeEnabled, notify])
 
   useEffect(() => {
     if (!accountId) return
@@ -133,7 +151,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       }).catch(reason => { if (current) notify(errorText(reason)) })
     }
     return () => { current = false }
-  }, [accountId, guildId, refresh, notify])
+  }, [accountId, guildId, refresh, workspaceRefresh, notify])
 
   useEffect(() => {
     if (!accountId || !guildId || guildId === '@me') return
@@ -144,7 +162,13 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     const timer = setTimeout(() => {
       void api.members(accountId, guildId, query.trim()).then(value => {
         if (current) { setMembers(value); setMemberError(''); setMoreMembers(!query.trim() && value.length === 50) }
-      }).catch(reason => { if (current) { setMembers([]); setMemberError(errorText(reason)) } })
+      }).catch(reason => {
+        if (!current) return
+        setMembers([])
+        setMemberError(!query.trim() && (reason as { status?: number } | null)?.status === 403
+          ? 'Discord limits the full member list. Search by name, or enable Server Members Intent in the Developer Portal and reconnect.'
+          : errorText(reason))
+      })
     }, query ? 300 : 0)
     return () => { current = false; clearTimeout(timer) }
   }, [accountId, guildId, query])
@@ -158,7 +182,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       const page = await api.members(accountId, guildId, undefined, after)
       if (sequence !== memberSequence.current) return
       setMembers(current => [...new Map([...current, ...page].map(member => [member.user.id, member])).values()])
-      setMoreMembers(page.length === 50 && members.length + page.length < 500)
+      setMoreMembers(page.length === 50)
     } catch (reason) { if (sequence === memberSequence.current) notify(errorText(reason)) }
     finally { if (sequence === memberSequence.current) setPagingMembers(false) }
   }
@@ -356,6 +380,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   return {
     accounts, account, accountId, demo, connection, connections, guildId, guilds: selectedGuilds, channelId, channels, channel,
     guild: selectedGuilds.find(item => item.id === guildId), members: visibleMembers, roles, memberError, query, setQuery, moreMembers: !demo && moreMembers,
+    memberRoster, memberTotal: demo ? demoMembers.length : memberRoster?.total,
     pagingMembers, loadMoreMembers,
     messages, messageError, key, loading, older, more, focusId, events, channelSet,
     activate, connect, disconnect, addAccount, removeAccount, changeIntent, navigateGuild, navigateChannel, send, sendStudio,

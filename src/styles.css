@@ -218,7 +218,13 @@ button.category:hover { color: var(--text-bright); }
 .roster-group small { font-size: inherit; margin-left: 3px; }
 .member-row { display: flex; align-items: center; gap: 7px; height: 39px; text-align: left; padding: 4px 6px; width: 100%; border-radius: 5px; }
 .member-row:hover { background: var(--hover); }
-.member-row span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member-avatar { position: relative; display: inline-flex; flex: none; }
+.member-offline { opacity: .7; }
+.member-offline:hover, .member-offline:focus-visible { opacity: 1; }
+.member-presence { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border: 2px solid var(--sidebar); border-radius: 50%; background: #45ac72; }
+.presence-idle { background: #e8ad4c; }
+.presence-dnd { background: #e7646b; }
 .member-row .app-tag { font-size: 8px; }
 .roster-empty { padding: 6px; }
 .statusbar { display: flex; align-items: center; gap: 9px; padding: 0 11px; color: var(--muted); font: 10px var(--mono); background: var(--rail); border-top: 1px solid var(--line); }

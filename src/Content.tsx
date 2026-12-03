@@ -9,10 +9,13 @@ import type { Attachment, Component, Embed, User } from './types'
 const CodeBlock = lazy(() => import('./CodeBlock'))
 
 const tones = ['violet', 'mint', 'amber', 'blue', 'pink']
-export function Avatar({ user, small }: { user: User; small?: boolean }) {
+export function Avatar({ user, small, guildId, guildAvatar }: { user: User; small?: boolean; guildId?: string; guildAvatar?: string | null }) {
   const name = displayName(user)
   const tone = tones[Number(user.id.slice(-3)) % tones.length] || 'violet'
-  const url = user.avatar && discordMedia(`https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=64`)
+  const animation = (hash: string) => hash.startsWith('a_') ? '&animated=true' : ''
+  const url = guildId && guildAvatar
+    ? discordMedia(`https://cdn.discordapp.com/guilds/${guildId}/users/${user.id}/avatars/${guildAvatar}.webp?size=64${animation(guildAvatar)}`)
+    : user.avatar && discordMedia(`https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=64${animation(user.avatar)}`)
   return <span className={`avatar ${user.bot ? 'avatar-bot' : tone} ${small ? 'avatar-small' : ''}`} aria-hidden="true">
     {url ? <img src={url} alt="" /> : user.bot ? <Bot size={small ? 16 : 20} /> : name.split(/\s+/).slice(0, 2).map(part => part[0]).join('')}
   </span>

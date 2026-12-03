@@ -121,7 +121,7 @@ pub async fn context(
     account: &str,
     guild: &str,
 ) -> Result<GuildContext> {
-    let guild_path = format!("/guilds/{guild}");
+    let guild_path = format!("/guilds/{guild}?with_counts=true");
     let role_path = format!("/guilds/{guild}/roles");
     let member_path = format!("/guilds/{guild}/members/{account}");
     let (guild, roles, member) = tokio::try_join!(

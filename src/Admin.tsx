@@ -2,6 +2,7 @@ import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { errorText } from './api'
 import { hasPermission, validId } from './messages'
+import { compareRoles } from './rosterModel'
 import { channelName, displayName } from './types'
 import type { Channel, ChannelSet, Guild, Member, Role } from './types'
 
@@ -112,8 +113,4 @@ export function Admin(props: Props) {
       <div className="tool-results"><h2>Result</h2>{result === undefined ? <p className="muted">Discord responses appear here.</p> : <pre>{JSON.stringify(result, null, 2)}</pre>}</div>
     </div>}
   </section>
-}
-
-function compareRoles(a: Role, b: Role) {
-  return b.position - a.position || a.id.length - b.id.length || a.id.localeCompare(b.id)
 }
