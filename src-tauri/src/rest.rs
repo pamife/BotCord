@@ -41,6 +41,7 @@ pub struct Rest {
     client: Client,
     auth: HeaderValue,
     limits: Mutex<Limits>,
+    base_url: String,
 }
 
 impl Rest {
@@ -59,6 +60,7 @@ impl Rest {
             client,
             auth,
             limits: Mutex::default(),
+            base_url: API.to_owned(),
         })
     }
 
@@ -75,6 +77,20 @@ impl Rest {
         path: &str,
         body: Option<&Value>,
         uploads: &[Upload],
+    ) -> Result<Value> {
+        self.request_with(method, path, body, uploads, |event| {
+            diagnostics::emit(app, account, "REST", event);
+        })
+        .await
+    }
+
+    async fn request_with(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+        uploads: &[Upload],
+        report: impl Fn(&Value),
     ) -> Result<Value> {
         let route = route_key(&method, path);
         let resources = path.split('?').next().unwrap_or(path);
@@ -99,7 +115,7 @@ impl Rest {
             }
             let mut request = self
                 .client
-                .request(method.clone(), format!("{API}{path}"))
+                .request(method.clone(), format!("{}{path}", self.base_url))
                 .header(AUTHORIZATION, self.auth.clone());
             if !uploads.is_empty() {
                 request = request.multipart(form(
@@ -139,17 +155,12 @@ impl Rest {
                     .deadlines
                     .insert(actual_bucket.clone(), Instant::now() + reset);
             }
-            diagnostics::emit(
-                app,
-                account,
-                "REST",
-                &json!({
-                    "method":method.as_str(), "endpoint":resources, "status":status.as_u16(),
-                    "durationMs":started.elapsed().as_millis() as u64, "remaining":remaining,
-                    "resetAfterMs":reset.map(|duration| duration.as_millis() as u64),
-                    "request":body.map(diagnostics::summary), "response":diagnostics::summary(&parsed)
-                }),
-            );
+            report(&json!({
+                "method":method.as_str(), "endpoint":resources, "status":status.as_u16(),
+                "durationMs":started.elapsed().as_millis() as u64, "remaining":remaining,
+                "resetAfterMs":reset.map(|duration| duration.as_millis() as u64),
+                "request":body.map(diagnostics::summary), "response":diagnostics::summary(&parsed)
+            }));
             if status.as_u16() == 429 {
                 let retry = header_seconds(&headers, "retry-after")
                     .or_else(|| parsed["retry_after"].as_f64().and_then(seconds))
@@ -198,7 +209,7 @@ async fn body_json(mut response: reqwest::Response) -> Result<Value> {
     })
 }
 
-fn form(payload: &Value, uploads: &[Upload]) -> Result<Form> {
+pub fn form(payload: &Value, uploads: &[Upload]) -> Result<Form> {
     if uploads.len() > 10 {
         return Err(AppError::input("Choose up to 10 files."));
     }
@@ -250,7 +261,7 @@ fn seconds(value: f64) -> Option<Duration> {
         .then(|| Duration::from_secs_f64(value + 0.025))
 }
 
-fn header_seconds(headers: &HeaderMap, key: &str) -> Option<Duration> {
+pub fn header_seconds(headers: &HeaderMap, key: &str) -> Option<Duration> {
     seconds(headers.get(key)?.to_str().ok()?.parse().ok()?)
 }
 
@@ -295,5 +306,60 @@ mod tests {
             route("/channels/123456789012345681/messages/123456789012345679")
         );
         assert!(seconds(-1.0).is_none());
+    }
+
+    #[tokio::test]
+    async fn mocked_discord_retries_a_rate_limit_and_reports_safe_metadata() {
+        use std::{
+            cell::RefCell,
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
+        let address = listener.local_addr().expect("address");
+        let server = std::thread::spawn(move || {
+            for (status, body) in [
+                (
+                    "429 Too Many Requests",
+                    r#"{"retry_after":0.01,"global":true}"#,
+                ),
+                (
+                    "200 OK",
+                    r#"{"id":"900000000000000001","content":"private fixture"}"#,
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().expect("accept");
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .expect("timeout");
+                let mut reader = BufReader::new(&socket);
+                let mut request = String::new();
+                while reader.read_line(&mut request).expect("request line") > 0
+                    && !request.ends_with("\r\n\r\n")
+                {}
+                assert!(request.starts_with("GET /channels/1/messages/2 HTTP/1.1"));
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).expect("response");
+            }
+        });
+        let mut rest = Rest::new("synthetic_fixture_value").expect("REST client");
+        rest.base_url = format!("http://{address}");
+        let reported = RefCell::new(Vec::new());
+        let result = rest
+            .request_with(Method::GET, "/channels/1/messages/2", None, &[], |event| {
+                reported.borrow_mut().push(event.clone())
+            })
+            .await
+            .expect("Discord response");
+        assert_eq!(result["content"], "private fixture");
+        let reported = reported.into_inner();
+        assert_eq!(reported[0]["status"], 429);
+        assert_eq!(reported[1]["status"], 200);
+        assert!(
+            !serde_json::to_string(&reported)
+                .expect("diagnostics JSON")
+                .contains("private fixture")
+        );
+        server.join().expect("mocked server");
     }
 }

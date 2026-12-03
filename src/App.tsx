@@ -2,8 +2,10 @@ import { Activity, ChevronRight, Layers3, Minus, PanelLeftClose, PanelLeftOpen, 
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { api, desktop, errorText } from './api'
+import { api, desktop, encodeFiles, errorText } from './api'
 import { Accounts } from './Accounts'
+import { Admin } from './Admin'
+import { Developer } from './Developer'
 import { Avatar } from './Content'
 import { Chat } from './Chat'
 import { ChannelIcon, Navigation } from './Navigation'
@@ -23,11 +25,13 @@ export function App() {
   const [filter, setFilter] = useState('')
   const [toast, setToast] = useState('')
   const [member, setMember] = useState<Member>()
+  const [adminMember, setAdminMember] = useState<string>()
   const [indexed, setIndexed] = useState<Message[]>([])
   const [confirm, setConfirm] = useState<{ label: string; detail: string; run: () => Promise<void> }>()
   const [doing, setDoing] = useState(false)
   const [userId, setUserId] = useState('')
   const [dialogError, setDialogError] = useState('')
+  const [update, setUpdate] = useState<{ version: string; notes?: string }>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const preferences = usePreferences()
   const notify = useCallback((message: string) => {
@@ -46,7 +50,8 @@ export function App() {
   }
   const toggleFavorites = () => preferences.set({ favorites: favorite ? preferences.favorites.filter(item => item !== ws.channelId) : [...preferences.favorites, ws.channelId] })
   const close = () => { setDialog(''); setDialogError('') }
-  const selectPane = (next: Pane) => setPane(next)
+  const selectPane = (next: Pane) => { setAdminMember(undefined); setPane(next) }
+  const confirmAction = (label: string, detail: string, run: () => Promise<void>) => setConfirm({ label, detail, run })
   const search = useCallback(() => { setFilter(''); setDialog('search') }, [])
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -59,6 +64,18 @@ export function App() {
     document.documentElement.dataset.theme = preferences.theme
     document.documentElement.style.setProperty('--accent', preferences.accent)
   }, [preferences.accent, preferences.theme])
+  const checkUpdate = useCallback(async (manual: boolean) => {
+    try {
+      const result = await api.checkUpdate()
+      if (result.version) setUpdate({ version: result.version, notes: result.notes })
+      else if (manual) notify(result.enabled ? 'BotCord is up to date.' : 'Use a signed installer build to receive automatic updates.')
+    } catch (reason) { if (manual) notify(errorText(reason)) }
+  }, [notify])
+  useEffect(() => {
+    if (!desktop || !preferences.checkUpdates) return
+    const timer = setTimeout(() => { void checkUpdate(false) }, 2500)
+    return () => clearTimeout(timer)
+  }, [checkUpdate, preferences.checkUpdates])
   function resize(event: PointerEvent<HTMLDivElement>, edge: 'channelWidth' | 'rosterWidth') {
     event.currentTarget.setPointerCapture(event.pointerId)
     const starting = preferences[edge]
@@ -116,17 +133,24 @@ export function App() {
             onJump: id => void ws.jump(id), notify,
             onArchives: () => { void ws.archive().then(items => notify(items.length ? `${items.length} threads added to the sidebar` : 'No archived public threads found'), reason => notify(errorText(reason))) },
           }} />}
-        {pane === 'settings' && <Settings onAccounts={launch} connection={ws.connection} onClear={() => setConfirm({ label: 'Clear local data', detail: 'Clear drafts, favorites, read markers, and recent channels?', run: async () => preferences.set({ drafts: {}, read: {}, favorites: [], recent: [] }) })} />}
+        {pane === 'settings' && <Settings onAccounts={launch} connection={ws.connection} onUpdate={desktop ? () => void checkUpdate(true) : undefined}
+          onClear={() => setConfirm({ label: 'Clear local data', detail: 'Clear drafts, favorites, read markers, recent channels, and the Studio draft?', run: async () => {
+            preferences.set({ drafts: {}, read: {}, favorites: [], recent: [] })
+            localStorage.removeItem('botcord-studio')
+          } })} />}
         {pane === 'studio' && <Studio key={ws.accountId} channels={ws.channels} channelId={ws.channelId} demo={ws.demo} notify={notify} save={ws.sendStudio}
           load={ws.demo ? undefined : async (channel, id) => {
             const items = await api.message(ws.accountId, channel, id)
             const message = items.find(item => item.id === id && item.author.id === ws.accountId)
             if (!message) throw new Error('Choose a message owned by the active bot.')
-            if (message.components?.length) return { components: message.components, flags: 32768 }
+            if (message.components?.length && ((message.flags || 0) & 32768)) return { components: message.components, flags: 32768 }
             if (message.embeds?.length) return { embeds: message.embeds }
             throw new Error('This message has no components or embeds to edit.')
-          }} />}
-        {pane === 'inspector' && <div className="empty-state"><Activity size={35} /><h2>Developer Console</h2><p>Live Gateway and REST activity will appear when a bot is connected.</p></div>}
+          }} webhook={ws.demo ? undefined : async (payload, files) => api.webhook(ws.accountId, payload, await encodeFiles(files))} />}
+        {pane === 'inspector' && <Developer key={ws.accountId} accountId={ws.accountId} demo={ws.demo} events={ws.events} guildId={ws.guild?.id}
+          channel={ws.channel} context={ws.channelSet} request={data => api.developer(ws.accountId, data)} notify={notify} confirm={confirmAction} />}
+        {pane === 'admin' && <Admin key={`${ws.accountId}:${ws.guildId}:${adminMember || ''}`} guild={ws.guild} context={ws.channelSet} members={ws.members}
+          roles={ws.roles} channels={ws.channels} initialMember={adminMember} currentChannel={ws.channelId} request={data => api.admin(ws.accountId, data)} confirm={confirmAction} />}
       </main>
       {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError} onMember={value => { setMember(value); setDialog('member') }} /></>}
     </div>
@@ -165,10 +189,18 @@ export function App() {
     {dialog === 'member' && member && <Modal title={member.nick || displayName(member.user)} description={`Discord user · ${member.user.id}`} onClose={close}>
       <Avatar user={member.user} /><p className="muted">{ws.roles.filter(role => member.roles.includes(role.id)).map(role => role.name).join(' · ') || 'No listed roles'}</p>
       {!ws.demo && !member.user.bot && <button className="secondary-button" onClick={() => void run(() => ws.openDm(member.user.id))}>Open direct message</button>}
+      {!ws.demo && ws.channelSet && <button className="secondary-button" onClick={() => { setAdminMember(member.user.id); setPane('admin'); close() }}>Manage member</button>}
       {dialogError && <p className="error">{dialogError}</p>}
     </Modal>}
     {confirm && <Modal title={confirm.label} description={confirm.detail} onClose={() => { if (!doing) { setConfirm(undefined); setDialogError('') } }}>
       {dialogError && <p className="error">{dialogError}</p>}<div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirm(undefined)} disabled={doing}>Cancel</button><button className="danger-button" onClick={() => void run(confirm.run)} disabled={doing}>{confirm.label}</button></div>
+    </Modal>}
+    {update && !dialog && !confirm && <Modal title={`BotCord ${update.version} is available`} description="BotCord verifies the installer signature before applying the update." onClose={() => { if (!doing) { setUpdate(undefined); setDialogError('') } }}>
+      {update.notes && <pre className="release-notes">{update.notes}</pre>}
+      {dialogError && <p className="error">{dialogError}</p>}
+      <div className="dialog-actions"><button className="secondary-button" disabled={doing} onClick={() => setUpdate(undefined)}>Later</button>
+        <button className="primary-button" disabled={doing} onClick={() => void run(async () => { await api.installUpdate(update.version); setUpdate(undefined) }, false)}>{doing ? 'Installing…' : 'Install update'}</button>
+      </div>
     </Modal>}
   </div>
 }

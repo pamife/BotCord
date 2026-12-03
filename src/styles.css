@@ -312,3 +312,20 @@ textarea.field { min-height: 75px; }
 .studio-errors { padding-left: 16px; list-style: disc; margin-top: 8px; }
 .studio-error { margin-top: 6px; }
 @media (max-width: 710px) { .studio-grid { grid-template-columns: minmax(0, 1fr); overflow: auto; } .studio-editor, .studio-preview { min-height: 210px; overflow: visible; } }
+.tool-content { padding: 14px; min-height: 0; overflow: auto; }
+.admin-grid, .inspector-grid { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(185px, 1.15fr); gap: 14px; }
+.tool-content h2 { font-size: 13px; font-weight: 680; margin-bottom: 5px; }
+.tool-results { min-width: 0; }
+.tool-results pre { background: var(--input); color: var(--muted); border: 1px solid var(--line); padding: 8px; border-radius: 5px; font: 11px/1.5 var(--mono); max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inspector-grid { margin-top: 10px; }
+.event-list { min-width: 0; max-height: 520px; overflow: auto; }
+.event-list button { width: 100%; display: flex; align-items: center; gap: 7px; color: var(--text); border-radius: 5px; text-align: left; padding: 7px; border-bottom: 1px solid var(--line); font-size: 11px; }
+.event-list button:hover, .event-list button.selected { background: var(--hover); }
+.event-list button span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-list button time, .mono { font: 10px var(--mono); white-space: nowrap; }
+.event-list button time { color: var(--subtle); }
+.permissions-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 5px; font-size: 11px; }
+.permission-on { color: color-mix(in srgb, var(--accent) 70%, #46672e); }
+.snowflake { max-width: 520px; }
+@media (max-width: 755px) { .admin-grid, .inspector-grid { grid-template-columns: minmax(0, 1fr); } }
+.release-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 270px; overflow: auto; font-size: 12px; color: var(--muted); padding: 8px; background: var(--raised); border-radius: 5px; }

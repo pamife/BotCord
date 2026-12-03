@@ -28,7 +28,10 @@ export function Settings({ onAccounts, connection, onClear, onUpdate }: {
         {section === 'Privacy' && <p>Tokens are stored in Windows Credential Manager. Message history stays in memory. Drafts and read markers are stored in this Windows profile.</p>}
         {section === 'Storage' && <><p>Clear locally saved drafts, favorites, read markers, and recent channels.</p><button className="secondary-button" onClick={onClear}>Clear local data</button></>}
         {section === 'Shortcuts' && <dl className="shortcut-list"><dt>Open command palette</dt><dd><kbd>Ctrl K</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Insert line break</dt><dd><kbd>Shift Enter</kbd></dd><dt>Close dialog</dt><dd><kbd>Esc</kbd></dd></dl>}
-        {section === 'About' && <><p>BotCord {__APP_VERSION__} · Discord bot workspace</p><p>Interface language: English.</p>{onUpdate && <button className="secondary-button" onClick={onUpdate}>Check for updates</button>}</>}
+        {section === 'About' && <><p>BotCord {__APP_VERSION__} · Discord bot workspace</p><p>Interface language: English.</p>{onUpdate && <div className="stack">
+          <label className="check"><input type="checkbox" checked={preferences.checkUpdates} onChange={event => preferences.set({ checkUpdates: event.target.checked })} /> Check for updates at startup</label>
+          <button className="secondary-button" onClick={onUpdate}>Check for updates</button>
+        </div>}</>}
       </div>
     </div>
   </section>

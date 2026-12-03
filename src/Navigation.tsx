@@ -1,4 +1,4 @@
-import { Activity, AudioLines, Bot, ChevronDown, ChevronRight, Hash, Inbox, Layers3, Megaphone, Plus, RadioTower, Search, Settings2, Star } from 'lucide-react'
+import { Activity, AudioLines, Bot, ChevronDown, ChevronRight, Hash, Inbox, Layers3, Megaphone, Plus, RadioTower, Search, Settings2, ShieldCheck, Star } from 'lucide-react'
 import { useState } from 'react'
 import { Avatar } from './Content'
 import { usePreferences } from './store'
@@ -6,7 +6,7 @@ import { channelName, discordMedia } from './types'
 import type { Account, Channel, Connection, Guild } from './types'
 import { IconButton } from './ui'
 
-export type Pane = 'chat' | 'studio' | 'inspector' | 'settings'
+export type Pane = 'chat' | 'studio' | 'inspector' | 'settings' | 'admin'
 type Props = {
   guilds: Guild[]; guildId: string; channels: Channel[]; channelId: string; account?: Account
   connection: Connection; demo: boolean; pane: Pane; onGuild: (id: string) => void; onChannel: (id: string) => void
@@ -73,6 +73,7 @@ export function Navigation(props: Props) {
           <div className="category">Developer tools</div>
           <button className={`channel-row ${pane === 'studio' ? 'selected' : ''}`} onClick={() => onPane('studio')}><Layers3 size={17} /><span>Components Studio</span></button>
           <button className={`channel-row ${pane === 'inspector' ? 'selected' : ''}`} onClick={() => onPane('inspector')}><Activity size={17} /><span>Developer Console</span></button>
+          {!demo && guild && <button className={`channel-row ${pane === 'admin' ? 'selected' : ''}`} onClick={() => onPane('admin')}><ShieldCheck size={17} /><span>Server administration</span></button>}
         </section>
       </div>
       <button className="account-switch" onClick={onAccount} aria-label="Switch bot account">

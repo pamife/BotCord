@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronDown, CirclePlus, Ellipsis, Hash, Pin, Reply, Send, SmilePlus, Star, UsersRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, AtSign, ChevronDown, CirclePlus, Ellipsis, Hash, Pin, Reply, Send, SmilePlus, Star, UsersRound, X } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -6,11 +6,11 @@ import { Attachments, Avatar, Components, Embeds, RichText } from './Content'
 import { ChannelIcon } from './Navigation'
 import { channelName, displayName, isChat } from './types'
 import type { Channel, Message, Role } from './types'
-import { IconButton, Menu } from './ui'
+import { IconButton, Menu, Modal } from './ui'
 import { hasPermission, messageLink } from './messages'
 
 export type ChatActions = {
-  onSend: (content: string, files: File[], reply?: Message, editing?: Message) => Promise<void>
+  onSend: (content: string, files: File[], reply?: Message, editing?: Message, massMentions?: boolean) => Promise<void>
   onOlder: () => void; onReact: (message: Message, emoji: string, remove: boolean) => void; onDelete: (message: Message) => void
   onPins: () => void; onPin: (message: Message) => void; onJump: (id: string) => void; notify: (message: string) => void
   onArchives: () => void
@@ -32,6 +32,8 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
   const [nearBottom, setNearBottom] = useState(true)
   const [showEmpty, setShowEmpty] = useState(false)
   const [reacting, setReacting] = useState<string>()
+  const [confirmMentions, setConfirmMentions] = useState(false)
+  const [massMentions, setMassMentions] = useState(false)
   const chat = isChat(channel)
   const allowed = !!channel && (channel.type === 1 || hasPermission(channel.permissions, [10, 11, 12].includes(channel.type) ? 38 : 11))
   const canModerate = hasPermission(channel?.permissions, 13)
@@ -75,11 +77,12 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
     if ((!draft.trim() && !files.length) || !allowed || submitting) return
     setSubmitting(true)
     try {
-      await actions.onSend(draft, files, reply, editing)
+      await actions.onSend(draft, files, reply, editing, massMentions && !editing && /@(everyone|here)\b/.test(draft))
       setDraft('')
       setFiles([])
       setReply(undefined)
       setEditing(undefined)
+      setMassMentions(false)
       setNearBottom(true)
       input.current?.focus()
     } catch (reason) { actions.notify(reason instanceof Error ? reason.message : String(reason)) }
@@ -99,10 +102,10 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
       {channel && <div className="conversation-tools">
         <IconButton label={favorite ? 'Remove favorite' : 'Favorite channel'} className={favorite ? 'active-tool' : ''} onClick={toggleFavorite}><Star size={17} fill={favorite ? 'currentColor' : 'none'} /></IconButton>
         {chat && <IconButton label="Pinned messages" onClick={actions.onPins}><Pin size={17} /></IconButton>}
-        <IconButton label={roster ? 'Hide members' : 'Show members'} className={roster ? 'active-tool' : ''} onClick={toggleRoster}><UsersRound size={18} /></IconButton>
+        {channel.type !== 1 && <IconButton label={roster ? 'Hide members' : 'Show members'} className={roster ? 'active-tool' : ''} onClick={toggleRoster}><UsersRound size={18} /></IconButton>}
         <Menu label="Channel actions" icon={<Ellipsis size={19} />} items={[
           { label: 'Copy channel ID', action: () => clipboard(channel.id) },
-          ...(guildId ? [{ label: 'Browse archived public threads', action: actions.onArchives }] : []),
+          ...(guildId && [0, 5, 15, 16].includes(channel.type) ? [{ label: 'Browse archived public threads', action: actions.onArchives }] : []),
         ]} />
       </div>}
     </header>
@@ -141,6 +144,7 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
                         {!!message.components?.length && <Components components={message.components} />}
                         {!!message.embeds?.length && <Embeds embeds={message.embeds} />}
                         {!!message.attachments?.length && <Attachments files={message.attachments} />}
+                        {(!message.content && !message.components?.length && !message.embeds?.length && !message.attachments?.length) && <small className="muted">Message content unavailable</small>}
                         {message.edited_timestamp && <small className="edited">edited</small>}
                         {!!message.reactions?.length && <div className="reactions">{message.reactions.map(({ count, me, emoji }) => <button key={emoji.id || emoji.name} className={me ? 'reaction-active' : ''} onClick={() => actions.onReact(message, emoji.id ? `${emoji.name}:${emoji.id}` : emoji.name, me)}>{emoji.id ? <img src={`https://cdn.discordapp.com/emojis/${emoji.id}.webp?size=32`} alt={emoji.name} /> : emoji.name}<span>{count}</span></button>)}</div>}
                         {reacting === message.id && <div className="reactions quick-reactions">{['👍', '❤️', '🚀', '👀', '✅'].map(emoji => <button key={emoji} onClick={() => { actions.onReact(message, emoji, false); setReacting(undefined) }}>{emoji}</button>)}</div>}
@@ -175,10 +179,15 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
             <input ref={picker} type="file" multiple hidden onChange={event => { setFiles(existing => [...existing, ...Array.from(event.currentTarget.files || [])].slice(0, 10)); event.currentTarget.value = '' }} />
             <textarea aria-label="Message" ref={input} rows={1} maxLength={2000} value={draft} disabled={!allowed} placeholder={allowed ? `Message ${channel?.type === 1 ? name : '#' + name}` : 'Sending is unavailable in this channel'}
               onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit() } }} />
+            {hasPermission(channel?.permissions, 17) && !editing && /@(everyone|here)\b/.test(draft) && <IconButton label={massMentions ? 'Disable mass mentions' : 'Allow mass mentions for this message'}
+              aria-pressed={massMentions} className={massMentions ? 'active-tool' : ''} onClick={() => { if (massMentions) setMassMentions(false); else setConfirmMentions(true) }}><AtSign size={17} /></IconButton>}
             <button type="submit" className="primary-button send-button" aria-label="Send message" disabled={!allowed || submitting || (!draft.trim() && !files.length)}><Send size={16} /></button>
           </div>
           <div className="composer-hint"><span>Sending as <strong>{botName}</strong></span><span><kbd>Enter</kbd> to send <i /> <kbd>Shift Enter</kbd> for a new line</span></div>
         </form>
       </>}
+    {confirmMentions && <Modal title="Allow mass mentions?" description="Discord may notify channel members when this message contains @everyone or @here." onClose={() => setConfirmMentions(false)}>
+      <div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmMentions(false)}>Cancel</button><button className="danger-button" onClick={() => { setMassMentions(true); setConfirmMentions(false) }}>Allow this message</button></div>
+    </Modal>}
   </section>
 }

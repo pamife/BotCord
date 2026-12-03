@@ -1,14 +1,32 @@
 # Implementation
 
-BotCord is a Tauri 2 desktop application with a React and TypeScript workspace. The browser build supports a synthetic demo. Desktop IPC is reserved for native capabilities and live Discord access.
+BotCord uses React, TypeScript, Zustand, Tailwind, Radix UI primitives, and Tauri 2. Rust handles Discord API v10 requests, the Twilight Gateway, permission checks, credential storage, upload validation, SQLite, and signed updates. Browser mode uses synthetic data. Snowflakes are strings across the webview boundary.
 
-| Milestone | Status |
+| Milestone | Implementation |
 | --- | --- |
-| Desktop shell and demo workspace | Implemented and verified with frontend checks |
-| Credential storage and live sessions | Pending |
-| Navigation and chat | Pending |
-| Server administration | Pending |
-| Components V2 Studio | Pending |
-| Developer toolkit | Pending |
-| Performance and security | Pending |
-| Continuous integration and Windows distribution | Pending |
+| Desktop shell | Custom window controls, discoverable bot and server navigation, collapsible categories, adjustable panels, command palette, toasts, themes, accents, and chat density |
+| Authentication and Gateway | Native masked credential input, saved bot accounts, Credential Manager, independent bot sessions, Twilight heartbeats and resume, intent preference and diagnostics |
+| Server and channel navigation | Guilds, channel categories and types, active threads, public archived thread lookup, permission-filtered access, favorites, and local read state |
+| Chat and DMs | Pagination, virtualized history, live updates, replies, editing, deletion, reactions, pins, drafts, uploads, safe markdown and media, and a bounded bot DM index |
+| Server administration | Member lookup and search, nicknames, moderation, roles, channels and categories, overwrites, bans, audit logs, webhooks, and selected guild settings |
+| Components Studio | Editable nested trees, sibling drag reordering, visual properties, JSON, validation, preview, templates, attachment selection, embed mode, and bot or webhook delivery |
+| Developer tools | Bounded Gateway and REST diagnostics, documented endpoint presets, command management, permission calculator, and snowflake decoding |
+| Distribution | Per-user NSIS and optional MSI with a WebView2 bootstrapper, an installer-free ZIP, SHA-256 staging, signed updater integration, and tag-driven GitHub Actions packaging |
+
+## Architecture
+
+- `src-tauri/src/credentials.rs`, `database.rs`, and `sessions.rs` own secrets, metadata, and account-scoped connections.
+- `gateway.rs`, `rest.rs`, and `diagnostics.rs` keep session events and rate-limit state separate from the renderer. The latter exposes metadata only.
+- `guilds.rs`, `permissions.rs`, `messages.rs`, `components.rs`, `admin.rs`, and `developer.rs` validate the app’s supported Discord operations before sending them.
+- `src/useWorkspace.ts` coordinates transient workspace data. Zustand persists presentation preferences and drafts only. Message, member, event, and DM indexes are bounded.
+- `src-tauri/src/updates.rs` and `scripts/windows-release.mjs` handle signed update installation and publishable release assets.
+
+## Verification and follow-up
+
+Local Windows builds generated x64 NSIS and MSI packages. Edge smoke testing exercised demo chat, the palette, Studio sending, snowflake tools, themes, and a narrow viewport. The Rust suite includes a mocked HTTP response and rate-limit retry, permission precedence, Gateway sequence deduplication, and safe credential, command, webhook, and component input.
+
+Real Discord behavior still needs end-to-end testing with a dedicated staging bot. Member browsing and public archived-thread discovery are bounded. Private archived-thread discovery, native notifications, configurable caches, broader language support, and advanced editor and reconnection coverage are tracked separately.
+
+- [Live Discord staging verification](https://github.com/pamife/BotCord/issues/3)
+- [Large-server navigation and cache options](https://github.com/pamife/BotCord/issues/2)
+- [Visual editor, Gateway integration, and upgrade coverage](https://github.com/pamife/BotCord/issues/1)

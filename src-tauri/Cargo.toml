@@ -22,6 +22,7 @@ rusqlite = { version = "0.38", features = ["bundled"] }
 twilight-gateway = { version = "0.17.1", default-features = false, features = ["rustls-webpki-roots"] }
 futures-util = "0.3"
 zeroize = "1"
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }

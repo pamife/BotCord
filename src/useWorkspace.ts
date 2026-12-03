@@ -223,7 +223,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     if (demo) setDemoMap(current => ({ ...current, [channelId]: mergeMessages(current[channelId] || [], [message]) }))
     else setMessageMap(current => ({ ...current, [key]: mergeMessages(current[key] || [], [message]) }))
   }
-  async function send(content: string, files: File[], reply?: Message, editing?: Message) {
+  async function send(content: string, files: File[], reply?: Message, editing?: Message, massMentions?: boolean) {
     const version = generation.current
     const attachments = await encodeFiles(files)
     const payload = { content, ...(reply && { message_reference: { message_id: reply.id, fail_if_not_exists: true } }) }
@@ -232,7 +232,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
         ? { id: editing?.id || String((BigInt(Date.now()) << 22n) + 1n), author: beacon, channel_id: channelId,
           content, timestamp: editing?.timestamp || new Date().toISOString(), edited_timestamp: editing ? new Date().toISOString() : undefined,
           attachments: localAttachments(attachments), message_reference: reply && { message_id: reply.id }, referenced_message: reply }
-        : editing ? await api.edit(accountId, channelId, editing.id, payload) : await api.send(accountId, channelId, payload, attachments)
+        : editing ? await api.edit(accountId, channelId, editing.id, payload) : await api.send(accountId, channelId, payload, attachments, massMentions)
       if (version === generation.current) updateMessage(message)
     } catch (reason) { throw new Error(errorText(reason)) }
   }

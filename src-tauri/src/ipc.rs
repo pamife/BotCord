@@ -166,6 +166,7 @@ pub struct Args {
     query: Option<String>,
     emoji: Option<String>,
     remove: Option<bool>,
+    mass_mentions_confirmed: Option<bool>,
     payload: Option<Value>,
     #[serde(default)]
     files: Vec<Upload>,
@@ -232,7 +233,10 @@ pub async fn discord(
             if editing {
                 path.push_str(&format!("/{}", args.message()?));
             }
-            let payload = messages::safe_payload(args.payload.unwrap_or_default(), editing)?;
+            let mut payload = messages::safe_payload(args.payload.unwrap_or_default(), editing)?;
+            if !editing && args.mass_mentions_confirmed == Some(true) {
+                payload["allowed_mentions"]["parse"] = json!(["everyone"]);
+            }
             rest.request(
                 &app,
                 id,

@@ -16,7 +16,7 @@ export const api = {
   dms: (id: string) => rpc<Channel[]>(id, 'dms'),
   messages: (id: string, channelId: string, before?: string) => rpc<Message[]>(id, 'messages', { channelId, before }),
   message: (id: string, channelId: string, messageId: string) => rpc<Message[]>(id, 'message', { channelId, messageId }),
-  send: (id: string, channelId: string, payload: Record<string, unknown>, files: PendingFile[]) => rpc<Message>(id, 'send', { channelId, payload, files }),
+  send: (id: string, channelId: string, payload: Record<string, unknown>, files: PendingFile[], massMentionsConfirmed = false) => rpc<Message>(id, 'send', { channelId, payload, files, massMentionsConfirmed }),
   edit: (id: string, channelId: string, messageId: string, payload: Record<string, unknown>) => rpc<Message>(id, 'edit', { channelId, messageId, payload }),
   removeMessage: (id: string, channelId: string, messageId: string) => rpc<void>(id, 'delete', { channelId, messageId }),
   react: (id: string, channelId: string, messageId: string, emoji: string, remove: boolean) => rpc<void>(id, 'react', { channelId, messageId, emoji, remove }),
@@ -24,6 +24,11 @@ export const api = {
   members: (id: string, guildId: string, query?: string) => rpc<Member[]>(id, 'members', { guildId, query }),
   openDm: (id: string, userId: string) => rpc<Channel>(id, 'dm', { userId }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
+  admin: (accountId: string, args: Record<string, unknown>) => invoke<unknown>('manage_guild', { accountId, args }),
+  developer: (accountId: string, request: Record<string, unknown>) => invoke<unknown>('developer_request', { accountId, request }),
+  webhook: (accountId: string, payload: Record<string, unknown>, files: PendingFile[]) => invoke<void>('send_webhook', { accountId, payload, files }),
+  checkUpdate: () => invoke<{ enabled: boolean; version?: string; notes?: string }>('check_update'),
+  installUpdate: (version: string) => invoke<void>('install_update', { version }),
 }
 export type PendingFile = { name: string; data: string }
 export async function encodeFiles(files: File[]): Promise<PendingFile[]> {

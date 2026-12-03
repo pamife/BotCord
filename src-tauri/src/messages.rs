@@ -47,6 +47,7 @@ pub fn safe_payload(input: Value, editing: bool) -> Result<Value> {
             "This message uses unsupported message flags.",
         ));
     }
+    crate::components::validate(&payload)?;
     Ok(payload)
 }
 
