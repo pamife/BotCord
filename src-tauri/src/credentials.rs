@@ -144,4 +144,28 @@ mod tests {
         assert!(bot_token("Bot abcdefghijklmnopqrst.abcdef.test\r\nX-Test: true").is_err());
         assert!(bot_token("Bot abcdefghijklmnopqrst.abcdef.synthetic").is_ok());
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_credential_store_round_trip() {
+        struct TestCredential(String);
+        impl Drop for TestCredential {
+            fn drop(&mut self) {
+                let _ = delete(&self.0);
+            }
+        }
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let fixture = TestCredential(format!("test-{}-{timestamp}", std::process::id()));
+        save(&fixture.0, "synthetic-botcord-credential").expect("save fixture");
+        let stored = get(&fixture.0).expect("retrieve fixture");
+        assert_eq!(stored.as_str(), "synthetic-botcord-credential");
+        delete(&fixture.0).expect("remove fixture");
+        assert_eq!(
+            get(&fixture.0).expect_err("fixture removed").code,
+            "missing_credential"
+        );
+    }
 }

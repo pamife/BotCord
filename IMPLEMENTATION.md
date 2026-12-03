@@ -23,10 +23,15 @@ BotCord uses React, TypeScript, Zustand, Tailwind, Radix UI primitives, and Taur
 
 ## Verification and follow-up
 
-Local Windows builds generated x64 NSIS and MSI packages. Edge smoke testing exercised demo chat, the palette, Studio sending, snowflake tools, themes, and a narrow viewport. The Rust suite includes a mocked HTTP response and rate-limit retry, permission precedence, Gateway sequence deduplication, and safe credential, command, webhook, and component input.
+Windows verification covered per-user NSIS install, both shortcuts, WebView2 startup, demo chat, and uninstall. The portable ZIP launched successfully and the MSI extracted with the expected version metadata. SHA-256 checks matched all three packages. Edge smoke testing covered the palette, Studio sending, snowflakes, themes, and a narrow viewport.
+
+The local suite has 11 Rust tests and 6 frontend tests. The Rust suite covers an isolated Windows Credential Manager round trip, a mocked Discord rate-limit retry, permission precedence, Gateway sequence deduplication, and command, webhook, and component input. GitHub Actions also checks native startup.
+
+A disposable Tauri key verified the signed NSIS and MSI assets and rejection of altered packages. Production publication and a signed upgrade between published versions are pending. The local packages use the unsigned build configuration.
 
 Real Discord behavior still needs end-to-end testing with a dedicated staging bot. Member browsing, archived threads, and message history are bounded. Native system notifications, multi-shard Gateway operation, additional language support, and advanced editor and reconnection coverage are tracked separately.
 
 - [Live Discord staging verification](https://github.com/pamife/BotCord/issues/3)
 - [Large-server navigation and cache options](https://github.com/pamife/BotCord/issues/2)
 - [Visual editor, Gateway integration, and upgrade coverage](https://github.com/pamife/BotCord/issues/1)
+- [Production release signing and publication](https://github.com/pamife/BotCord/issues/4)
