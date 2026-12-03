@@ -5,8 +5,9 @@ import type { Member, Role } from './types'
 import { displayName } from './types'
 import { Avatar } from './Content'
 
-export function Roster({ members, roles, query, onQuery, onMember, memberError }: {
+export function Roster({ members, roles, query, onQuery, onMember, memberError, more, paging, loadMore }: {
   members: Member[]; roles: Role[]; query: string; onQuery: (query: string) => void; onMember: (member: Member) => void; memberError: string
+  more: boolean; paging: boolean; loadMore: () => void
 }) {
   const [search, setSearch] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
@@ -34,6 +35,7 @@ export function Roster({ members, roles, query, onQuery, onMember, memberError }
           </div>
         })}
       </div>
+      {more && <button className="secondary-button roster-more" onClick={loadMore} disabled={paging}>{paging ? 'Loading…' : 'Load more members'}</button>}
     </div>
   </aside>
 }

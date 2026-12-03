@@ -1,9 +1,9 @@
 import type { Message } from './types'
 
-export function mergeMessages(current: Message[], updates: Message[]) {
+export function mergeMessages(current: Message[], updates: Message[], limit = 600) {
   const byId = new Map(current.map(message => [message.id, message]))
   for (const message of updates) byId.set(message.id, { ...byId.get(message.id), ...message })
-  return [...byId.values()].sort((a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id)).slice(-600)
+  return [...byId.values()].sort((a, b) => a.id.length - b.id.length || a.id.localeCompare(b.id)).slice(-limit)
 }
 export const hasPermission = (bits: string | undefined, index: number) => {
   if (!bits) return false

@@ -24,6 +24,9 @@
       "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https://cdn.discordapp.com https://media.discordapp.net; media-src https://cdn.discordapp.com https://media.discordapp.net; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
+  "plugins": {
+    "updater": { "pubkey": "" }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

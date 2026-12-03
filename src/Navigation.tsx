@@ -10,7 +10,7 @@ export type Pane = 'chat' | 'studio' | 'inspector' | 'settings' | 'admin'
 type Props = {
   guilds: Guild[]; guildId: string; channels: Channel[]; channelId: string; account?: Account
   connection: Connection; demo: boolean; pane: Pane; onGuild: (id: string) => void; onChannel: (id: string) => void
-  onPane: (pane: Pane) => void; onAccount: () => void; onSearch: () => void; onAdd: () => void; onOpenDm: () => void
+  onPane: (pane: Pane) => void; onAccount: () => void; onSearch: () => void; onAdd: () => void; onOpenDm: () => void; onGuildInfo: () => void
 }
 export function ChannelIcon({ type, size = 17 }: { type?: number; size?: number }) {
   if (type === 1) return <Inbox size={size} />
@@ -22,16 +22,17 @@ export function ChannelIcon({ type, size = 17 }: { type?: number; size?: number 
 }
 
 export function Navigation(props: Props) {
-  const { guilds, guildId, channels, channelId, account, connection, demo, pane, onGuild, onChannel, onPane, onAccount, onSearch, onAdd, onOpenDm } = props
+  const { guilds, guildId, channels, channelId, account, connection, demo, pane, onGuild, onChannel, onPane, onAccount, onSearch, onAdd, onOpenDm, onGuildInfo } = props
   const preferences = usePreferences()
   const [closed, setClosed] = useState<string[]>([])
   const guild = guilds.find(item => item.id === guildId)
   const groups = channels.filter(channel => channel.type === 4)
-  const favorites = channels.filter(channel => preferences.favorites.includes(channel.id))
+  const scope = demo ? '' : account?.id || ''
+  const favorites = channels.filter(channel => preferences.favorites.includes(`${scope}:${channel.id}`))
   const top = channels.filter(channel => channel.type !== 4 && !channels.some(parent => parent.id === channel.parent_id))
   const selectGuild = (id: string) => { onGuild(id); onPane('chat') }
   function channelEntry(channel: Channel, indent = 0) {
-    const unread = !!channel.last_message_id && preferences.read[channel.id] !== channel.last_message_id
+    const unread = !!channel.last_message_id && preferences.read[`${scope}:${channel.id}`] !== channel.last_message_id
     return <div key={channel.id}>
       <button type="button" className={`channel-row ${channel.id === channelId && pane === 'chat' ? 'selected' : ''}`} style={{ paddingInlineStart: 10 + indent * 12 }} onClick={() => { onChannel(channel.id); onPane('chat') }}>
         <ChannelIcon type={channel.type} /><span>{channelName(channel)}</span>
@@ -56,7 +57,8 @@ export function Navigation(props: Props) {
     {preferences.channelPanel && <aside className="channel-panel" aria-label="Channel navigation">
       <div className="workspace-title">
         <span className="eyebrow">{guildId === '@me' ? 'INBOX' : 'WORKSPACE'}</span>
-        <strong>{guild?.name || (guildId === '@me' ? 'Direct messages' : 'BotCord')}</strong>
+        {guild ? <button className="workspace-info" onClick={onGuildInfo} aria-label="View server information"><strong>{guild.name}</strong><ChevronDown size={14} /></button>
+          : <strong>{guildId === '@me' ? 'Direct messages' : 'BotCord'}</strong>}
       </div>
       <div className="workspace-scroll">
         <button type="button" className="channel-row quick-search" onClick={onSearch}><Search size={16} /><span>Find a channel</span><kbd>Ctrl K</kbd></button>

@@ -329,3 +329,8 @@ textarea.field { min-height: 75px; }
 .snowflake { max-width: 520px; }
 @media (max-width: 755px) { .admin-grid, .inspector-grid { grid-template-columns: minmax(0, 1fr); } }
 .release-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 270px; overflow: auto; font-size: 12px; color: var(--muted); padding: 8px; background: var(--raised); border-radius: 5px; }
+.workspace-info { display: flex; align-items: center; justify-content: space-between; gap: 5px; width: 100%; color: var(--muted); text-align: left; }
+.workspace-info:hover { color: var(--text-bright); }
+.workspace-info svg { flex: none; }
+.guild-banner { width: 100%; border-radius: 6px; margin-bottom: 12px; }
+.roster-more { margin: 8px 0; width: 100%; }

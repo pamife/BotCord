@@ -163,6 +163,7 @@ pub struct Args {
     message_id: Option<String>,
     user_id: Option<String>,
     before: Option<String>,
+    after: Option<String>,
     query: Option<String>,
     emoji: Option<String>,
     remove: Option<bool>,
@@ -226,6 +227,14 @@ pub async fn discord(
                 path.push_str(&format!("&before={}", snowflake(before)?));
             }
             rest.get(&app, id, &path).await
+        }
+        "message_exact" => {
+            rest.get(
+                &app,
+                id,
+                &format!("/channels/{}/messages/{}", args.channel()?, args.message()?),
+            )
+            .await
         }
         "send" | "edit" => {
             let editing = operation == "edit";
@@ -330,23 +339,14 @@ pub async fn discord(
                 )
                 .await
             } else {
-                rest.get(&app, id, &format!("/guilds/{guild}/members?limit=50"))
-                    .await
+                let mut path = format!("/guilds/{guild}/members?limit=50");
+                if let Some(after) = &args.after {
+                    path.push_str(&format!("&after={}", snowflake(after)?));
+                }
+                rest.get(&app, id, &path).await
             }
         }
-        "archive" => {
-            let result = rest
-                .get(
-                    &app,
-                    id,
-                    &format!(
-                        "/channels/{}/threads/archived/public?limit=50",
-                        args.channel()?
-                    ),
-                )
-                .await?;
-            Ok(result["threads"].clone())
-        }
+        "archive" => guilds::archived_threads(&app, rest, id, args.channel()?).await,
         _ => Err(AppError::input("Unknown Discord operation.")),
     }
 }

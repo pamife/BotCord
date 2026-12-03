@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { api, desktop, encodeFiles, errorText, localAttachments, rpc } from './api'
 import { beacon, demoAccount, demoChannels, demoDm, demoGuilds, demoMembers, demoMessages, demoRoles } from './demo'
-import { mergeMessages } from './messages'
+import { mergeMessages as merge } from './messages'
 import { usePreferences } from './store'
 import { isChat } from './types'
 import type { Account, Channel, ChannelSet, Connection, Guild, Member, Message, Signal } from './types'
@@ -12,6 +12,9 @@ const firstGuild = demoGuilds[0].id
 const firstChannel = demoChannels[1].id
 const demoCollection = { [firstChannel]: demoMessages }
 const historySize = 50
+const mergeMessages = (previous: Message[], updates: Message[]) => merge(previous, updates, usePreferences.getState().historyLimit)
+let demoSequence = 0n
+const demoId = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) | (demoSequence++ & 0x3fffffn))
 
 export function useWorkspace(notify: (message: string) => void, nativeEnabled: boolean) {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -23,6 +26,8 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   const [dms, setDms] = useState<Channel[]>([])
   const [members, setMembers] = useState<Member[]>([])
   const [memberError, setMemberError] = useState('')
+  const [moreMembers, setMoreMembers] = useState(false)
+  const [pagingMembers, setPagingMembers] = useState(false)
   const [query, setQuery] = useState('')
   const [messageMap, setMessageMap] = useState<Record<string, Message[]>>({})
   const [demoMap, setDemoMap] = useState(demoCollection)
@@ -37,6 +42,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   const [refresh, setRefresh] = useState(0)
   const pending = useRef<Signal[]>([])
   const generation = useRef(0)
+  const memberSequence = useRef(0)
   const demo = !accountId
   const account = demo ? demoAccount : accounts.find(item => item.id === accountId)
   const connection = demo ? { state: 'online' as const } : connections[accountId] || offline
@@ -60,7 +66,9 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     const timer = setInterval(() => {
       const batch = pending.current.splice(0)
       if (!batch.length) return
-      setEvents(previous => [...previous, ...batch].slice(-350))
+      const { diagnostics, messageToasts } = usePreferences.getState()
+      if (diagnostics) setEvents(previous => [...previous, ...batch.filter(event => event.name === 'GATEWAY' || event.name === 'REST')].slice(-350))
+      else setEvents(previous => previous.length ? [] : previous)
       for (const signal of batch) {
         const { name, data, accountId: id } = signal
         if (name === 'CONNECTION') { setConnections(current => ({ ...current, [id]: data as Connection })); continue }
@@ -78,7 +86,8 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
           if (message.channel_id === channelId) setMessageMap(current => ({ ...current, [messageKey]: mergeMessages(current[messageKey] || [], message.author || current[messageKey]?.some(item => item.id === message.id) ? [message] : []) }))
           if (name === 'MESSAGE_CREATE') {
             setChannelSet(current => current && ({ ...current, channels: current.channels.map(item => item.id === message.channel_id ? { ...item, last_message_id: message.id } : item) }))
-            if (message.channel_id === channelId) usePreferences.getState().set({ read: { ...usePreferences.getState().read, [channelId]: message.id } })
+            if (message.channel_id === channelId) usePreferences.getState().set({ read: { ...usePreferences.getState().read, [messageKey]: message.id } })
+            if (messageToasts && message.channel_id !== channelId && message.author.id !== accountId) notify(`New Discord message from ${message.author.username}`)
           }
         }
         if (name === 'MESSAGE_DELETE' || name === 'MESSAGE_DELETE_BULK') {
@@ -89,8 +98,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
         }
         if (name.startsWith('MESSAGE_REACTION_')) {
           const reaction = data as { channel_id: string; message_id: string }
-          if (reaction.channel_id === channelId) void api.message(id, channelId, reaction.message_id).then(items => {
-            const updated = items.find(item => item.id === reaction.message_id)
+          if (reaction.channel_id === channelId) void api.messageExact(id, channelId, reaction.message_id).then(updated => {
             const messageKey = `${id}:${channelId}`
             if (updated && generation.current === effectGeneration) setMessageMap(current => ({ ...current, [messageKey]: mergeMessages(current[messageKey] || [], [updated]) }))
           }).catch(() => undefined)
@@ -130,13 +138,30 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   useEffect(() => {
     if (!accountId || !guildId || guildId === '@me') return
     let current = true
+    memberSequence.current++
+    setPagingMembers(false)
+    setMoreMembers(false)
     const timer = setTimeout(() => {
       void api.members(accountId, guildId, query.trim()).then(value => {
-        if (current) { setMembers(value); setMemberError('') }
+        if (current) { setMembers(value); setMemberError(''); setMoreMembers(!query.trim() && value.length === 50) }
       }).catch(reason => { if (current) { setMembers([]); setMemberError(errorText(reason)) } })
     }, query ? 300 : 0)
     return () => { current = false; clearTimeout(timer) }
   }, [accountId, guildId, query])
+
+  async function loadMoreMembers() {
+    const after = members.at(-1)?.user.id
+    if (!accountId || !moreMembers || pagingMembers || !after || query.trim()) return
+    const sequence = memberSequence.current
+    setPagingMembers(true)
+    try {
+      const page = await api.members(accountId, guildId, undefined, after)
+      if (sequence !== memberSequence.current) return
+      setMembers(current => [...new Map([...current, ...page].map(member => [member.user.id, member])).values()])
+      setMoreMembers(page.length === 50 && members.length + page.length < 500)
+    } catch (reason) { if (sequence === memberSequence.current) notify(errorText(reason)) }
+    finally { if (sequence === memberSequence.current) setPagingMembers(false) }
+  }
 
   const readChannel = !!channel && isChat(channel)
   useEffect(() => {
@@ -146,7 +171,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       if (!active) return
       setMessageMap(current => ({ [key]: mergeMessages(value, current[key] || []) }))
       setMore(value.length === historySize)
-      if (value[0]?.id) usePreferences.getState().set({ read: { ...usePreferences.getState().read, [channelId]: value[0].id } })
+      if (value[0]?.id) usePreferences.getState().set({ read: { ...usePreferences.getState().read, [key]: value[0].id } })
     }).catch(reason => { if (active) setMessageError(errorText(reason)) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [accountId, channelId, readChannel, key])
@@ -161,13 +186,16 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     setLoading(!!accountId && isChat(channels.find(item => item.id === id)))
     setChannelId(id)
     const preferences = usePreferences.getState()
-    preferences.set({ recent: [id, ...preferences.recent.filter(item => item !== id)].slice(0, 20) })
+    const recentId = `${accountId}:${id}`
+    preferences.set({ recent: [recentId, ...preferences.recent.filter(item => item !== recentId)].slice(0, 20) })
   }
   function navigateGuild(id: string) {
     if (id === guildId) return
     generation.current++
+    memberSequence.current++
     setChannelSet(undefined)
     setMembers([])
+    setMoreMembers(false)
     setQuery('')
     setMessageError('')
     setFocusId(undefined)
@@ -179,6 +207,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   }
   function activate(id: string) {
     generation.current++
+    memberSequence.current++
     setAccountId(id)
     setGuildId(id ? '' : firstGuild)
     setChannelId(id ? '' : firstChannel)
@@ -186,6 +215,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     setChannelSet(undefined)
     setDms([])
     setMembers([])
+    setMoreMembers(false)
     setMemberError('')
     setMessageMap({})
     setLoading(!!id)
@@ -196,9 +226,14 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     setQuery('')
   }
   async function connect(id: string) {
+    setConnections(current => current[id]?.state === 'online' ? current : { ...current, [id]: { state: 'connecting' } })
     try {
       await api.connect(id)
-    } catch (reason) { notify(errorText(reason)) }
+    } catch (reason) {
+      const detail = errorText(reason)
+      setConnections(current => ({ ...current, [id]: { state: 'failed', detail } }))
+      notify(detail)
+    }
   }
   async function addAccount() {
     const saved = await api.addAccount()
@@ -229,7 +264,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     const payload = { content, ...(reply && { message_reference: { message_id: reply.id, fail_if_not_exists: true } }) }
     try {
       const message = demo
-        ? { id: editing?.id || String((BigInt(Date.now()) << 22n) + 1n), author: beacon, channel_id: channelId,
+        ? { id: editing?.id || demoId(), author: beacon, channel_id: channelId,
           content, timestamp: editing?.timestamp || new Date().toISOString(), edited_timestamp: editing ? new Date().toISOString() : undefined,
           attachments: localAttachments(attachments), message_reference: reply && { message_id: reply.id }, referenced_message: reply }
         : editing ? await api.edit(accountId, channelId, editing.id, payload) : await api.send(accountId, channelId, payload, attachments, massMentions)
@@ -243,7 +278,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     try {
       const value = await api.messages(accountId, channelId, messages[0].id)
       if (version !== generation.current) return
-      setMore(value.length === historySize && messages.length + value.length < 600)
+      setMore(value.length === historySize && messages.length + value.length < usePreferences.getState().historyLimit)
       setMessageMap(current => ({ ...current, [key]: mergeMessages(value, current[key] || []) }))
     } catch (reason) { if (version === generation.current) notify(errorText(reason)) }
     finally { if (version === generation.current) setOlder(false) }
@@ -258,8 +293,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
       } else {
         const version = generation.current
         await api.react(accountId, channelId, message.id, emoji, remove)
-        const result = await api.message(accountId, channelId, message.id)
-        const updated = result.find(item => item.id === message.id)
+        const updated = await api.messageExact(accountId, channelId, message.id)
         if (updated && version === generation.current) updateMessage(updated)
       }
     } catch (reason) { notify(errorText(reason)) }
@@ -298,7 +332,9 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   }
   async function archive() {
     if (demo) return []
+    const version = generation.current
     const result = await rpc<Channel[]>(accountId, 'archive', { channelId })
+    if (version !== generation.current) return []
     const parent = channels.find(item => item.id === channelId)
     setChannelSet(current => current && ({ ...current, channels: [
       ...current.channels.filter(item => !result.some(thread => thread.id === item.id)),
@@ -310,7 +346,7 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
     const attachments = await encodeFiles(files)
     if (demo) {
       const message = {
-        ...payload, id: editId || String((BigInt(Date.now()) << 22n) + 1n), author: beacon,
+        ...payload, id: editId || demoId(), author: beacon,
         channel_id: targetId, content: '', timestamp: new Date().toISOString(), attachments: localAttachments(attachments),
       } as Message
       setDemoMap(current => ({ ...current, [targetId]: mergeMessages(current[targetId] || [], [message]) }))
@@ -319,7 +355,8 @@ export function useWorkspace(notify: (message: string) => void, nativeEnabled: b
   }
   return {
     accounts, account, accountId, demo, connection, connections, guildId, guilds: selectedGuilds, channelId, channels, channel,
-    guild: selectedGuilds.find(item => item.id === guildId), members: visibleMembers, roles, memberError, query, setQuery,
+    guild: selectedGuilds.find(item => item.id === guildId), members: visibleMembers, roles, memberError, query, setQuery, moreMembers: !demo && moreMembers,
+    pagingMembers, loadMoreMembers,
     messages, messageError, key, loading, older, more, focusId, events, channelSet,
     activate, connect, disconnect, addAccount, removeAccount, changeIntent, navigateGuild, navigateChannel, send, sendStudio,
     loadOlder, react, deleteMessage, jump, pin, getPins, openDm, archive,

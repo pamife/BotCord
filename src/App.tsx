@@ -14,7 +14,8 @@ import { Roster } from './Roster'
 import { Settings } from './Settings'
 import { Studio } from './Studio'
 import { usePreferences } from './store'
-import { channelName, displayName } from './types'
+import { channelName, discordMedia, displayName } from './types'
+import { hasPermission, validId } from './messages'
 import type { Member, Message } from './types'
 import { BrandMark, IconButton, Modal } from './ui'
 import { useWorkspace } from './useWorkspace'
@@ -40,7 +41,7 @@ export function App() {
     timer.current = setTimeout(() => setToast(''), 4000)
   }, [])
   const ws = useWorkspace(notify, desktop)
-  const favorite = preferences.favorites.includes(ws.channelId)
+  const favorite = preferences.favorites.includes(ws.key)
   const draft = preferences.drafts[ws.key] || ''
   const setDraft = (value: string) => {
     const drafts = { ...usePreferences.getState().drafts }
@@ -48,7 +49,7 @@ export function App() {
     if (value) drafts[ws.key] = value
     preferences.set({ drafts: Object.fromEntries(Object.entries(drafts).slice(-100)) })
   }
-  const toggleFavorites = () => preferences.set({ favorites: favorite ? preferences.favorites.filter(item => item !== ws.channelId) : [...preferences.favorites, ws.channelId] })
+  const toggleFavorites = () => preferences.set({ favorites: favorite ? preferences.favorites.filter(item => item !== ws.key) : [...preferences.favorites, ws.key] })
   const close = () => { setDialog(''); setDialogError('') }
   const selectPane = (next: Pane) => { setAdminMember(undefined); setPane(next) }
   const confirmAction = (label: string, detail: string, run: () => Promise<void>) => setConfirm({ label, detail, run })
@@ -101,6 +102,7 @@ export function App() {
     ...(desktop ? [{ label: 'Add bot account', icon: Plus, action: () => setDialog('accounts') }] : []),
     { label: 'Components Studio', icon: Layers3, action: () => selectPane('studio') },
     { label: 'Developer Console', icon: Activity, action: () => selectPane('inspector') },
+    ...(ws.channelId ? [{ label: 'Jump to message by ID', icon: Search, action: () => { setUserId(''); setDialog('jump') } }] : []),
     ...ws.channels.filter(channel => channel.type !== 4).map(channel => ({
       label: channelName(channel), icon: () => <ChannelIcon type={channel.type} />, action: () => { ws.navigateChannel(channel.id); selectPane('chat') },
     })),
@@ -119,7 +121,7 @@ export function App() {
     <div className="app-body">
       <Navigation guilds={ws.guilds} guildId={ws.guildId} channels={ws.channels} channelId={ws.channelId} account={ws.account}
         demo={ws.demo} connection={ws.connection} pane={pane} onGuild={ws.navigateGuild} onChannel={ws.navigateChannel}
-        onPane={selectPane} onSearch={search} onAccount={launch} onAdd={launch} onOpenDm={() => { setUserId(''); setDialog('dm') }} />
+        onPane={selectPane} onSearch={search} onAccount={launch} onAdd={launch} onOpenDm={() => { setUserId(''); setDialog('dm') }} onGuildInfo={() => setDialog('guild')} />
       {preferences.channelPanel && <div className="resize-handle" onPointerDown={event => resize(event, 'channelWidth')} />}
       <main className="workspace-main">
         {pane === 'chat' && <Chat key={ws.key} channel={ws.channel} guildName={ws.guild?.name} guildId={ws.guild?.id}
@@ -131,7 +133,7 @@ export function App() {
             onPins: () => { setIndexed([]); setDialog('pins'); void ws.getPins().then(setIndexed, reason => setDialogError(errorText(reason))) },
             onPin: message => { void ws.pin(message).then(() => notify('Message pinned'), reason => notify(errorText(reason))) },
             onJump: id => void ws.jump(id), notify,
-            onArchives: () => { void ws.archive().then(items => notify(items.length ? `${items.length} threads added to the sidebar` : 'No archived public threads found'), reason => notify(errorText(reason))) },
+            onArchives: () => { void ws.archive().then(items => notify(items.length ? `${items.length} threads added to the sidebar` : 'No accessible archived threads found'), reason => notify(errorText(reason))) },
           }} />}
         {pane === 'settings' && <Settings onAccounts={launch} connection={ws.connection} onUpdate={desktop ? () => void checkUpdate(true) : undefined}
           onClear={() => setConfirm({ label: 'Clear local data', detail: 'Clear drafts, favorites, read markers, recent channels, and the Studio draft?', run: async () => {
@@ -152,7 +154,8 @@ export function App() {
         {pane === 'admin' && <Admin key={`${ws.accountId}:${ws.guildId}:${adminMember || ''}`} guild={ws.guild} context={ws.channelSet} members={ws.members}
           roles={ws.roles} channels={ws.channels} initialMember={adminMember} currentChannel={ws.channelId} request={data => api.admin(ws.accountId, data)} confirm={confirmAction} />}
       </main>
-      {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError} onMember={value => { setMember(value); setDialog('member') }} /></>}
+      {showRoster && <><div className="resize-handle roster-resize" onPointerDown={event => resize(event, 'rosterWidth')} /><Roster members={ws.members} roles={ws.roles} query={ws.query} onQuery={ws.setQuery} memberError={ws.memberError}
+        more={ws.moreMembers} paging={ws.pagingMembers} loadMore={() => void ws.loadMoreMembers()} onMember={value => { setMember(value); setDialog('member') }} /></>}
     </div>
     <footer className="statusbar">
       <IconButton label={preferences.channelPanel ? 'Hide channel sidebar' : 'Show channel sidebar'} onClick={() => preferences.set({ channelPanel: !preferences.channelPanel })}>{preferences.channelPanel ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}</IconButton>
@@ -181,9 +184,20 @@ export function App() {
       <form className="stack" onSubmit={event => { event.preventDefault(); void run(() => ws.openDm(userId.trim())) }}><input className="field" aria-label="User ID" value={userId} onChange={event => setUserId(event.target.value)} required pattern="[0-9]{17,20}" /><button className="primary-button" disabled={doing}>Open conversation</button></form>
       {dialogError && <p className="error">{dialogError}</p>}
     </Modal>}
+    {dialog === 'jump' && <Modal title="Jump to message" description="Enter the message ID from the selected conversation." onClose={close}>
+      <form className="stack" onSubmit={event => { event.preventDefault(); if (validId(userId.trim())) { setPane('chat'); close(); void ws.jump(userId.trim()) } }}>
+        <input className="field" aria-label="Message ID" inputMode="numeric" value={userId} onChange={event => setUserId(event.target.value)} />
+        <button className="primary-button" disabled={!validId(userId.trim())}>Jump to message</button>
+      </form>
+    </Modal>}
+    {dialog === 'guild' && ws.guild && <Modal title={ws.guild.name} description={ws.channelSet?.guild.description || ws.guild.description || 'Server information'} onClose={close}>
+      {ws.guild.banner && <img className="guild-banner" alt={`${ws.guild.name} server banner`} src={discordMedia(`https://cdn.discordapp.com/banners/${ws.guild.id}/${ws.guild.banner}.webp?size=640`)} />}
+      <dl className="shortcut-list"><dt>Server ID</dt><dd><code>{ws.guild.id}</code></dd><dt>Accessible channels</dt><dd>{ws.channels.filter(channel => channel.type !== 4).length}</dd></dl>
+      {!ws.demo && <div className="dialog-actions"><button className="secondary-button" onClick={() => { close(); selectPane('admin') }}>Server administration</button></div>}
+    </Modal>}
     {dialog === 'pins' && <Modal title="Pinned messages" description="Messages pinned in the current channel." onClose={close}>
       {dialogError && <p className="error">{dialogError}</p>}
-      <div className="palette-list">{indexed.map(message => <div className="pin-row" key={message.id}><button onClick={() => { close(); void ws.jump(message.id) }}><strong>{displayName(message.author)}</strong>{message.content || 'Attachment or component'}</button><IconButton label="Unpin message" onClick={() => void run(async () => { await ws.pin(message, true); setIndexed(current => current.filter(item => item.id !== message.id)) }, false)}><X size={15} /></IconButton></div>)}
+      <div className="palette-list">{indexed.map(message => <div className="pin-row" key={message.id}><button onClick={() => { close(); void ws.jump(message.id) }}><strong>{displayName(message.author)}</strong>{message.content || 'Attachment or component'}</button>{hasPermission(ws.channel?.permissions, 51) && <IconButton label="Unpin message" onClick={() => void run(async () => { await ws.pin(message, true); setIndexed(current => current.filter(item => item.id !== message.id)) }, false)}><X size={15} /></IconButton>}</div>)}
         {!indexed.length && !dialogError && <p className="muted">No pinned messages.</p>}</div>
     </Modal>}
     {dialog === 'member' && member && <Modal title={member.nick || displayName(member.user)} description={`Discord user · ${member.user.id}`} onClose={close}>

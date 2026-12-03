@@ -105,7 +105,7 @@ export function Chat({ channel, guildName, guildId, messages, self, draft, setDr
         {channel.type !== 1 && <IconButton label={roster ? 'Hide members' : 'Show members'} className={roster ? 'active-tool' : ''} onClick={toggleRoster}><UsersRound size={18} /></IconButton>}
         <Menu label="Channel actions" icon={<Ellipsis size={19} />} items={[
           { label: 'Copy channel ID', action: () => clipboard(channel.id) },
-          ...(guildId && [0, 5, 15, 16].includes(channel.type) ? [{ label: 'Browse archived public threads', action: actions.onArchives }] : []),
+          ...(guildId && [0, 5, 15, 16].includes(channel.type) ? [{ label: 'Browse archived threads', action: actions.onArchives }] : []),
         ]} />
       </div>}
     </header>

@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Account, Attachment, Channel, ChannelSet, Guild, Member, Message } from './types'
 
 export const desktop = isTauri()
-export type Operation = 'guilds' | 'guild' | 'dms' | 'messages' | 'message' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'members' | 'dm' | 'threads' | 'archive'
+export type Operation = 'guilds' | 'guild' | 'dms' | 'messages' | 'message' | 'message_exact' | 'send' | 'edit' | 'delete' | 'react' | 'pins' | 'pin' | 'unpin' | 'members' | 'dm' | 'archive'
 export const rpc = <T>(accountId: string, operation: Operation, args: Record<string, unknown> = {}) => invoke<T>('discord', { accountId, operation, args })
 export const api = {
   accounts: () => invoke<Account[]>('accounts'),
@@ -16,12 +16,13 @@ export const api = {
   dms: (id: string) => rpc<Channel[]>(id, 'dms'),
   messages: (id: string, channelId: string, before?: string) => rpc<Message[]>(id, 'messages', { channelId, before }),
   message: (id: string, channelId: string, messageId: string) => rpc<Message[]>(id, 'message', { channelId, messageId }),
+  messageExact: (id: string, channelId: string, messageId: string) => rpc<Message>(id, 'message_exact', { channelId, messageId }),
   send: (id: string, channelId: string, payload: Record<string, unknown>, files: PendingFile[], massMentionsConfirmed = false) => rpc<Message>(id, 'send', { channelId, payload, files, massMentionsConfirmed }),
   edit: (id: string, channelId: string, messageId: string, payload: Record<string, unknown>) => rpc<Message>(id, 'edit', { channelId, messageId, payload }),
   removeMessage: (id: string, channelId: string, messageId: string) => rpc<void>(id, 'delete', { channelId, messageId }),
   react: (id: string, channelId: string, messageId: string, emoji: string, remove: boolean) => rpc<void>(id, 'react', { channelId, messageId, emoji, remove }),
   pins: (id: string, channelId: string) => rpc<Message[]>(id, 'pins', { channelId }),
-  members: (id: string, guildId: string, query?: string) => rpc<Member[]>(id, 'members', { guildId, query }),
+  members: (id: string, guildId: string, query?: string, after?: string) => rpc<Member[]>(id, 'members', { guildId, query, after }),
   openDm: (id: string, userId: string) => rpc<Channel>(id, 'dm', { userId }),
   openUrl: (url: string) => invoke<void>('open_url', { url }),
   admin: (accountId: string, args: Record<string, unknown>) => invoke<unknown>('manage_guild', { accountId, args }),

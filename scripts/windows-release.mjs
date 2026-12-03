@@ -35,7 +35,7 @@ function configure() {
   writeFileSync('release/notes.md', releaseNotes() + '\n')
   writeFileSync('release/tauri.signed.json', JSON.stringify({
     bundle: { createUpdaterArtifacts: true },
-    plugins: { updater: { pubkey: key, endpoints: [`https://github.com/${repository}/releases/latest/download/latest.json`], windows: { installMode: 'passive' } } },
+    plugins: { updater: { pubkey: key, requireSignedVersion: true, endpoints: [`https://github.com/${repository}/releases/latest/download/latest.json`], windows: { installMode: 'passive' } } },
   }))
 }
 

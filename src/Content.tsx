@@ -1,19 +1,12 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { Bot, Download, ExternalLink, File, ImageOff } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { PrismLight } from 'react-syntax-highlighter'
-import bash from 'react-syntax-highlighter/dist/esm/languages/prism/bash'
-import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript'
-import typescript from 'react-syntax-highlighter/dist/esm/languages/prism/typescript'
-import json from 'react-syntax-highlighter/dist/esm/languages/prism/json'
-import rust from 'react-syntax-highlighter/dist/esm/languages/prism/rust'
-import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus'
 import { api, desktop } from './api'
 import { discordMedia, displayName } from './types'
 import type { Attachment, Component, Embed, User } from './types'
 
-for (const [name, syntax] of Object.entries({ bash, javascript, typescript, json, rust })) PrismLight.registerLanguage(name, syntax)
+const CodeBlock = lazy(() => import('./CodeBlock'))
 
 const tones = ['violet', 'mint', 'amber', 'blue', 'pink']
 export function Avatar({ user, small }: { user: User; small?: boolean }) {
@@ -54,9 +47,9 @@ export function RichText({ content }: { content: string }) {
     },
     code: ({ className, children }) => {
       if (!className) return <code>{children}</code>
-      const aliases: Record<string, string> = { js: 'javascript', ts: 'typescript', sh: 'bash', rs: 'rust' }
       const language = className.replace('language-', '')
-      return <PrismLight PreTag="div" language={aliases[language] || language} style={vscDarkPlus}>{String(children).trimEnd()}</PrismLight>
+      const text = String(children).trimEnd()
+      return <Suspense fallback={<pre>{text}</pre>}><CodeBlock language={language} text={text} /></Suspense>
     },
     pre: ({ children }) => <div className="code-block">{children}</div>,
     p: ({ children }) => <p>{Array.isArray(children) || typeof children === 'string'
@@ -100,8 +93,11 @@ export function Components({ components, depth = 0 }: { components: Component[];
       case 14: return <hr key={key} className={component.spacing === 2 ? 'separator-large' : ''} style={component.divider === false ? { visibility: 'hidden' } : undefined} />
       case 9: return <div className="component-section" key={key}><div>{children}</div>{component.accessory && <Components components={[component.accessory]} depth={depth + 1} />}</div>
       case 1: return <div className="component-row" key={key}>{children}</div>
-      case 2: return <span className="component-button" key={key}>{component.style === 5 && component.disabled !== true ? <External url={typeof component.url === 'string' ? component.url : undefined}>{component.label || 'Open link'} <ExternalLink size={13} /></External> : <span title="Interactions are handled by the bot application">{component.label || 'Button'}</span>}</span>
-      case 3: case 5: case 6: case 7: case 8: return <button key={key} type="button" className="secondary-button" disabled>{component.placeholder || 'Select an option'}</button>
+      case 2: {
+        const label = typeof component.label === 'string' ? component.label : undefined
+        return <span className="component-button" key={key}>{component.style === 5 && component.disabled !== true ? <External url={typeof component.url === 'string' ? component.url : undefined}>{label || 'Open link'} <ExternalLink size={13} /></External> : <span title="Interactions are handled by the bot application">{label || 'Button'}</span>}</span>
+      }
+      case 3: case 5: case 6: case 7: case 8: return <button key={key} type="button" className="secondary-button" disabled>{typeof component.placeholder === 'string' ? component.placeholder : 'Select an option'}</button>
       case 12: return <div className="component-gallery" key={key}>{component.items?.map((item, i) => <ComponentMedia key={i} url={item.media.url} description={item.description} spoiler={item.spoiler} />)}</div>
       case 11: return <ComponentMedia key={key} url={component.media?.url} description={component.description} spoiler={component.spoiler} />
       case 13: return <span key={key} className="attachment-file"><File size={16} /><External url={discordMedia(component.file?.url)}>{component.file?.url.split('/').pop() || 'Attached file'}</External></span>

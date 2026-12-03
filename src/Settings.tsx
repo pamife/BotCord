@@ -1,11 +1,12 @@
-import { Bot, CircleHelp, HardDrive, Keyboard, Palette, Radio, Shield, Wifi } from 'lucide-react'
+import { Bell, Bot, CircleHelp, Code2, HardDrive, Keyboard, Palette, Radio, Shield, Wifi } from 'lucide-react'
 import { useState } from 'react'
 import { usePreferences } from './store'
 import type { Connection } from './types'
 
 const sections = [
   { id: 'Appearance', icon: Palette }, { id: 'Bot accounts', icon: Bot }, { id: 'Gateway', icon: Wifi },
-  { id: 'Privacy', icon: Shield }, { id: 'Storage', icon: HardDrive }, { id: 'Shortcuts', icon: Keyboard }, { id: 'About', icon: CircleHelp },
+  { id: 'Notifications', icon: Bell }, { id: 'Privacy', icon: Shield }, { id: 'Storage', icon: HardDrive },
+  { id: 'Developer options', icon: Code2 }, { id: 'Shortcuts', icon: Keyboard }, { id: 'About', icon: CircleHelp },
 ]
 export function Settings({ onAccounts, connection, onClear, onUpdate }: {
   onAccounts: () => void; connection: Connection; onClear: () => void; onUpdate?: () => void
@@ -25,8 +26,15 @@ export function Settings({ onAccounts, connection, onClear, onUpdate }: {
         </>}
         {section === 'Bot accounts' && <button className="primary-button" onClick={onAccounts}>Manage bot accounts</button>}
         {section === 'Gateway' && <><p><Radio size={16} /> {connection.state}{connection.latency !== undefined ? ` · ${connection.latency} ms` : ''}</p>{connection.detail && <p>{connection.detail}</p>}<p>Each connected bot uses a Discord Gateway session. Connecting alongside an existing bot consumes identify capacity. BotCord does not register interaction handlers.</p></>}
+        {section === 'Notifications' && <label className="check"><input type="checkbox" checked={preferences.messageToasts} onChange={event => preferences.set({ messageToasts: event.target.checked })} /> Show in-app alerts for messages outside the open channel</label>}
         {section === 'Privacy' && <p>Tokens are stored in Windows Credential Manager. Message history stays in memory. Drafts and read markers are stored in this Windows profile.</p>}
-        {section === 'Storage' && <><p>Clear locally saved drafts, favorites, read markers, and recent channels.</p><button className="secondary-button" onClick={onClear}>Clear local data</button></>}
+        {section === 'Storage' && <div className="stack"><label className="stack">In-memory message history limit <select className="field" value={preferences.historyLimit} onChange={event => {
+          const value = Number(event.target.value)
+          if (value === 300 || value === 600 || value === 1200) preferences.set({ historyLimit: value })
+        }}><option value={300}>300 messages</option><option value={600}>600 messages</option><option value={1200}>1,200 messages</option></select></label>
+          <p>Clear locally saved drafts, favorites, read markers, and recent channels.</p><button className="secondary-button" onClick={onClear}>Clear local data</button>
+        </div>}
+        {section === 'Developer options' && <label className="check"><input type="checkbox" checked={preferences.diagnostics} onChange={event => preferences.set({ diagnostics: event.target.checked })} /> Collect bounded Gateway and REST metadata</label>}
         {section === 'Shortcuts' && <dl className="shortcut-list"><dt>Open command palette</dt><dd><kbd>Ctrl K</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Insert line break</dt><dd><kbd>Shift Enter</kbd></dd><dt>Close dialog</dt><dd><kbd>Esc</kbd></dd></dl>}
         {section === 'About' && <><p>BotCord {__APP_VERSION__} · Discord bot workspace</p><p>Interface language: English.</p>{onUpdate && <div className="stack">
           <label className="check"><input type="checkbox" checked={preferences.checkUpdates} onChange={event => preferences.set({ checkUpdates: event.target.checked })} /> Check for updates at startup</label>
